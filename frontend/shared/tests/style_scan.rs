@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use splora_frontend_shared::style_scan::{ScannedRule, scan_scss};
+use splora_frontend_shared::style_scan::{ScanKind, ScannedRule, scan_scss};
 
 #[test]
 fn scan_scss_emits_empty_parents_and_expands_block_cube_faces() {
@@ -92,6 +92,30 @@ fn scan_scss_emits_empty_parents_and_expands_block_cube_faces() {
         &[],
         &mut failures,
     );
+    expect_selectors(
+        ".summary { &.row>* { width: unset; } }",
+        &[
+            (".summary", &[]),
+            (".summary.row > *", &[("width", "unset")]),
+        ],
+        &[".summary.row>*"],
+        &mut failures,
+    );
+    expect_selectors(
+        "@-webkit-keyframes blink { 0% { opacity: 0; } }",
+        &[
+            ("@-webkit-keyframes blink", &[]),
+            ("@-webkit-keyframes blink { 0% }", &[("opacity", "0")]),
+        ],
+        &[],
+        &mut failures,
+    );
+    let vendor = scan_scss("@-webkit-keyframes blink { 0% { opacity: 0; } }");
+    if vendor.iter().any(|rule| {
+        rule.selector_path == "@-webkit-keyframes blink { 0% }" && rule.kind != ScanKind::Keyframes
+    }) {
+        failures.push("@-webkit-keyframes step must be ScanKind::Keyframes".to_string());
+    }
 
     let partial_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../ref/mempool/frontend/src/app/components/address-blocks/_block-cube.scss");
@@ -229,6 +253,69 @@ fn scan_scss_matches_compiler_selector_shapes() {
             ("@container (max-width: 10px) { .a }", &[("color", "red")]),
         ],
         &[],
+        &mut failures,
+    );
+    expect_selectors(
+        "@media(min-width: 476px) { .card { color: red; } }",
+        &[
+            ("@media (min-width: 476px)", &[]),
+            ("@media (min-width: 476px) { .card }", &[("color", "red")]),
+        ],
+        &[
+            "@media(min-width: 476px)",
+            "@media(min-width: 476px) { .card }",
+        ],
+        &mut failures,
+    );
+    expect_selectors(
+        "@media (min-width: 768px) AND (max-width: 926px) { .pool.widget { color: red; } }",
+        &[
+            ("@media (min-width: 768px) and (max-width: 926px)", &[]),
+            (
+                "@media (min-width: 768px) and (max-width: 926px) { .pool.widget }",
+                &[("color", "red")],
+            ),
+        ],
+        &["@media (min-width: 768px) AND (max-width: 926px) { .pool.widget }"],
+        &mut failures,
+    );
+    expect_selectors(
+        "@media (576px <= width < 992px ) { :host { color: red; } }",
+        &[
+            ("@media (576px <= width < 992px)", &[]),
+            (
+                "@media (576px <= width < 992px) { :host }",
+                &[("color", "red")],
+            ),
+        ],
+        &["@media (576px <= width < 992px ) { :host }"],
+        &mut failures,
+    );
+    expect_selectors(
+        "@media( min-width: 576px) { .green, .grey, .red { color: red; } }",
+        &[
+            ("@media (min-width: 576px)", &[]),
+            (
+                "@media (min-width: 576px) { .green, .grey, .red }",
+                &[("color", "red")],
+            ),
+        ],
+        &["@media( min-width: 576px) { .green, .grey, .red }"],
+        &mut failures,
+    );
+    expect_selectors(
+        ".stage:nth-child(4n + 3) { color: red; } .merkle-branch:nth-child(2n + 1), .internal-key { color: blue; }",
+        &[
+            (".stage:nth-child(4n+3)", &[("color", "red")]),
+            (
+                ".merkle-branch:nth-child(2n+1), .internal-key",
+                &[("color", "blue")],
+            ),
+        ],
+        &[
+            ".stage:nth-child(4n + 3)",
+            ".merkle-branch:nth-child(2n + 1), .internal-key",
+        ],
         &mut failures,
     );
     assert!(

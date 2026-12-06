@@ -80,7 +80,7 @@ fn generate(catalog_dir: &Path, files: &[PathBuf]) -> String {
         out.push_str(ident);
         out.push_str("::rules().iter());\n");
     }
-    out.push_str("    rules\n}\n");
+    out.push_str("    crate::style_catalog_fill::with_scan_coverage(rules)\n}\n");
     out
 }
 
@@ -97,7 +97,7 @@ fn unique_ident(relative: &Path, used: &mut HashSet<String>) -> String {
         for ch in text.chars() {
             if ch.is_ascii_alphanumeric() {
                 ident.push(ch.to_ascii_lowercase());
-            } else {
+            } else if !ident.ends_with('_') {
                 ident.push('_');
             }
         }

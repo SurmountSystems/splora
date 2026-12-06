@@ -133,7 +133,7 @@ static RULES: &[StyleRule] = &[
         selector_path: ":focus",
         properties: &[("outline", "none !important")],
         leptos_css: "outline: none !important;",
-        gpui: GpuiOutcome::NotAWidget { feature: ":focus" },
+        gpui: GpuiOutcome::Paint,
     },
     StyleRule {
         source_path: "styles.scss",

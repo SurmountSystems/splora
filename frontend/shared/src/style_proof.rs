@@ -598,6 +598,33 @@ fn push_compiled_mismatches(
     for rule in catalog_rows {
         let key = collapse_ws(rule.selector_path);
         let emitted = emitted_leptos_block(rule);
+        // Sass drops a rule that has no declarations of its own. Those scan
+        // shells are catalog rows, not compiled blocks, unless leptos_css is
+        // a selector plus `{}` the compiler did not emit.
+        if rule.properties.is_empty() {
+            if is_selector_plus_empty_block(&emitted) {
+                match compiled_by.get(&key) {
+                    Some(blocks) if blocks.iter().any(|decls| decls.is_empty()) => {}
+                    Some(_) => {
+                        failures.push(format!(
+                            "invented empty block source_path={} selector_path={}",
+                            rule.source_path, rule.selector_path
+                        ));
+                    }
+                    None => {
+                        failures.push(format!(
+                            "catalog selector_path is not in compiled CSS source_path={} selector_path={}",
+                            rule.source_path, rule.selector_path
+                        ));
+                        failures.push(format!(
+                            "invented empty block source_path={} selector_path={}",
+                            rule.source_path, rule.selector_path
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
         let Some(blocks) = compiled_by.get(&key) else {
             failures.push(format!(
                 "catalog selector_path is not in compiled CSS source_path={} selector_path={}",
@@ -872,138 +899,7 @@ fn unify_quotes(value: &str) -> String {
 /// Spelling shared by the scanner and Dart Sass. The selector is still one
 /// block: this does not merge declaration lists and it does not drop a rule.
 fn selector_match_key(selector: &str) -> String {
-    let mut out = String::new();
-    let chars: Vec<char> = selector.chars().collect();
-    let mut index = 0;
-    let mut paren = 0i32;
-    let mut quote: Option<char> = None;
-    while index < chars.len() {
-        let ch = chars[index];
-        if let Some(opened) = quote {
-            out.push(ch);
-            if ch == opened {
-                quote = None;
-            }
-            index += 1;
-            continue;
-        }
-        if ch == '"' || ch == '\'' {
-            quote = Some(ch);
-            out.push(ch);
-            index += 1;
-            continue;
-        }
-        if ch == '(' {
-            paren += 1;
-            if out.ends_with("@media") || out.ends_with("@supports") || out.ends_with("@container")
-            {
-                out.push(' ');
-            }
-            out.push('(');
-            index += 1;
-            while index < chars.len() && chars[index].is_whitespace() {
-                index += 1;
-            }
-            continue;
-        }
-        if ch == ')' {
-            if paren > 0 {
-                paren -= 1;
-            }
-            while out.ends_with(char::is_whitespace) {
-                out.pop();
-            }
-            out.push(')');
-            index += 1;
-            continue;
-        }
-        if paren == 0 && matches!(ch, '>' | '+' | '~') {
-            while out.ends_with(char::is_whitespace) {
-                out.pop();
-            }
-            out.push(' ');
-            out.push(ch);
-            out.push(' ');
-            index += 1;
-            while index < chars.len() && chars[index].is_whitespace() {
-                index += 1;
-            }
-            continue;
-        }
-        out.push(ch);
-        index += 1;
-    }
-    let collapsed = collapse_ws(&out);
-    let collapsed = collapsed.replace(" AND ", " and ");
-    strip_nth_whitespace(&collapsed)
-}
-
-fn strip_nth_whitespace(selector: &str) -> String {
-    const FUNCTIONS: &[&str] = &[
-        ":nth-child(",
-        ":nth-of-type(",
-        ":nth-last-child(",
-        ":nth-last-of-type(",
-    ];
-    let mut rest = selector;
-    let mut out = String::new();
-    while !rest.is_empty() {
-        let mut found: Option<(usize, &str)> = None;
-        for name in FUNCTIONS {
-            if let Some(at) = rest.find(name) {
-                if found.is_none_or(|(prev, _)| at < prev) {
-                    found = Some((at, name));
-                }
-            }
-        }
-        let Some((at, name)) = found else {
-            out.push_str(rest);
-            break;
-        };
-        out.push_str(&rest[..at]);
-        out.push_str(name);
-        rest = &rest[at + name.len()..];
-        let mut depth = 1i32;
-        let mut inner = String::new();
-        for ch in rest.chars() {
-            if ch == '(' {
-                depth += 1;
-                inner.push(ch);
-            } else if ch == ')' {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-                inner.push(ch);
-            } else if !ch.is_whitespace() {
-                inner.push(ch);
-            }
-        }
-        out.push_str(&inner);
-        out.push(')');
-        let consumed = inner.chars().count()
-            + rest
-                .chars()
-                .take_while(|ch| *ch != ')' || depth > 0)
-                .count();
-        // `inner` omitted whitespace, so walk the original tail to the matching `)`.
-        let mut depth = 1i32;
-        let mut bytes = 0;
-        for ch in rest.chars() {
-            bytes += ch.len_utf8();
-            if ch == '(' {
-                depth += 1;
-            } else if ch == ')' {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-            }
-        }
-        rest = &rest[bytes..];
-        let _ = consumed;
-    }
-    out
+    crate::style_scan::compiler_selector(selector)
 }
 
 fn collapse_ws(text: &str) -> String {

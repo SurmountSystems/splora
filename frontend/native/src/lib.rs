@@ -66,6 +66,7 @@ pub mod op_return_tooltip;
 pub mod pause_icon_updates;
 pub mod pools_screen;
 pub mod popup;
+mod pqb;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod regular_tx_unblinding;

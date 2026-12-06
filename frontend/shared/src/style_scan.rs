@@ -602,7 +602,13 @@ fn mixin_body(source: &str, name: &str) -> Option<String> {
 }
 
 fn kind_for(selector: &str) -> ScanKind {
-    if selector.contains("@keyframes") {
+    let lower = selector.to_ascii_lowercase();
+    if lower.contains("@keyframes")
+        || lower.contains("@-webkit-keyframes")
+        || lower.contains("@-moz-keyframes")
+        || lower.contains("@-o-keyframes")
+        || lower.contains("@-ms-keyframes")
+    {
         Keyframes
     } else if selector.contains("::") {
         Pseudo
@@ -853,10 +859,11 @@ fn at_rule_around_content(body: &str) -> Option<String> {
 /// `@media` and `@supports` wrap the composed selector. They are not appended
 /// after it, and they are not the whole path when a selector was composed.
 fn render_selector_path(outside: &[String], selector: &str) -> String {
+    let selector = pad_combinators(selector);
     if outside.is_empty() {
-        return selector.to_string();
+        return compiler_selector(&selector);
     }
-    let mut body = selector.to_string();
+    let mut body = selector;
     for at_rule in outside.iter().rev() {
         if body.is_empty() {
             body = at_rule.clone();
@@ -864,7 +871,189 @@ fn render_selector_path(outside: &[String], selector: &str) -> String {
             body = format!("{at_rule} {{ {body} }}");
         }
     }
-    body
+    compiler_selector(&body)
+}
+
+/// Spelling Dart Sass emits: a space after `@media`/`@supports`/`@container`
+/// before `(`, lowercase `and`, no spaces inside `:nth-child()`, and no
+/// space before `)`. Catalog rows and compiled CSS use this form.
+pub fn compiler_selector(selector: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = selector.chars().collect();
+    let mut index = 0;
+    let mut paren = 0i32;
+    let mut quote: Option<char> = None;
+    while index < chars.len() {
+        let ch = chars[index];
+        if let Some(opened) = quote {
+            out.push(ch);
+            if ch == opened {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            out.push(ch);
+            index += 1;
+            continue;
+        }
+        if ch == '(' {
+            paren += 1;
+            if out.ends_with("@media") || out.ends_with("@supports") || out.ends_with("@container")
+            {
+                out.push(' ');
+            }
+            out.push('(');
+            index += 1;
+            while index < chars.len() && chars[index].is_whitespace() {
+                index += 1;
+            }
+            continue;
+        }
+        if ch == ')' {
+            if paren > 0 {
+                paren -= 1;
+            }
+            while out.ends_with(char::is_whitespace) {
+                out.pop();
+            }
+            out.push(')');
+            index += 1;
+            continue;
+        }
+        if paren == 0 && matches!(ch, '>' | '+' | '~') {
+            while out.ends_with(char::is_whitespace) {
+                out.pop();
+            }
+            out.push(' ');
+            out.push(ch);
+            out.push(' ');
+            index += 1;
+            while index < chars.len() && chars[index].is_whitespace() {
+                index += 1;
+            }
+            continue;
+        }
+        out.push(ch);
+        index += 1;
+    }
+    let collapsed = normalize_selector(&out);
+    let collapsed = collapsed.replace(" AND ", " and ");
+    strip_nth_whitespace(&collapsed)
+}
+
+fn strip_nth_whitespace(selector: &str) -> String {
+    const FUNCTIONS: &[&str] = &[
+        ":nth-child(",
+        ":nth-of-type(",
+        ":nth-last-child(",
+        ":nth-last-of-type(",
+    ];
+    let mut rest = selector;
+    let mut out = String::new();
+    while !rest.is_empty() {
+        let mut found: Option<(usize, &str)> = None;
+        for name in FUNCTIONS {
+            if let Some(at) = rest.find(name) {
+                if found.is_none_or(|(prev, _)| at < prev) {
+                    found = Some((at, name));
+                }
+            }
+        }
+        let Some((at, name)) = found else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..at]);
+        out.push_str(name);
+        rest = &rest[at + name.len()..];
+        let mut inner = String::new();
+        let mut depth = 1i32;
+        let mut bytes = 0;
+        for ch in rest.chars() {
+            bytes += ch.len_utf8();
+            if ch == '(' {
+                depth += 1;
+                inner.push(ch);
+            } else if ch == ')' {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+                inner.push(ch);
+            } else if !ch.is_whitespace() {
+                inner.push(ch);
+            }
+        }
+        out.push_str(&inner);
+        out.push(')');
+        rest = &rest[bytes..];
+    }
+    out
+}
+
+/// `.row>*` is `.row > *`. `+` inside `:nth-child(n+1)` stays. `[attr~=val]`
+/// is not a combinator.
+fn pad_combinators(selector: &str) -> String {
+    let chars: Vec<char> = selector.chars().collect();
+    let mut out = String::new();
+    let mut index = 0;
+    let mut paren = 0i32;
+    let mut quote: Option<char> = None;
+    while index < chars.len() {
+        let ch = chars[index];
+        if let Some(opened) = quote {
+            out.push(ch);
+            if ch == opened {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            out.push(ch);
+            index += 1;
+            continue;
+        }
+        if ch == '(' {
+            paren += 1;
+            out.push(ch);
+            index += 1;
+            continue;
+        }
+        if ch == ')' {
+            if paren > 0 {
+                paren -= 1;
+            }
+            out.push(ch);
+            index += 1;
+            continue;
+        }
+        if paren == 0 && matches!(ch, '>' | '+' | '~') {
+            if chars.get(index + 1) == Some(&'=') {
+                out.push(ch);
+                index += 1;
+                continue;
+            }
+            while out.ends_with(char::is_whitespace) {
+                out.pop();
+            }
+            out.push(' ');
+            out.push(ch);
+            out.push(' ');
+            index += 1;
+            while index < chars.len() && chars[index].is_whitespace() {
+                index += 1;
+            }
+            continue;
+        }
+        out.push(ch);
+        index += 1;
+    }
+    normalize_selector(&out)
 }
 
 fn normalize_selector(text: &str) -> String {

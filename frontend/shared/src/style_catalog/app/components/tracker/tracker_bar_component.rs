@@ -223,20 +223,26 @@ static RULES: &[StyleRule] = &[
             ("text-shadow", "0 0 0.8em var(--tertiary)"),
         ],
         leptos_css: "border-color: var(--tertiary); text-shadow: 0 0 0.8em var(--tertiary);",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/tracker/tracker-bar.component.scss",
         selector_path: "@keyframes pulse-next-top to",
         properties: &[("border-top-color", "var(--tertiary)")],
         leptos_css: "border-top-color: var(--tertiary);",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/tracker/tracker-bar.component.scss",
         selector_path: "@keyframes pulse-next-bottom to",
         properties: &[("border-bottom-color", "var(--tertiary)")],
         leptos_css: "border-bottom-color: var(--tertiary);",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
 ];

@@ -6,7 +6,9 @@ pub mod bincode_util;
 pub mod electrum_merkle;
 pub mod fees;
 
-pub use self::block::{BlockHeaderMeta, BlockId, BlockMeta, BlockStatus, HeaderEntry, HeaderList};
+pub use self::block::{
+    BlockHeaderMeta, BlockId, BlockMeta, BlockStatus, HeaderEntry, HeaderList, header_time_rfc3339,
+};
 pub use self::fees::get_tx_fee;
 pub use self::script::{
     IsProvablyUnspendable, ScriptToAddr, ScriptToAsm, SegwitDetection, get_innerscripts,

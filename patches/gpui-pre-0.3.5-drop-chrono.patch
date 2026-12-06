@@ -1,0 +1,410 @@
+# SPDX-License-Identifier: Unlicense
+#
+# Official zed d89e9c2124b2786a390c7a451c7488601b4da2e1 gpui, scheduler,
+# and zlog. Drops chrono (RUSTSEC-2026-0543) for jiff. Package names
+# match crates.io gpui-pre 0.3.5. Not a crates.io source dump.
+# Apply with `just prepare-gpui-pre-drop-chrono`.
+#
+# Accessed: 2026-12-05
+# https://github.com/zed-industries/zed/tree/d89e9c2124b2786a390c7a451c7488601b4da2e1
+diff --git a/Cargo.toml b/Cargo.toml
+new file mode 100644
+index 0000000..7483903
+--- /dev/null
++++ b/Cargo.toml
+@@ -0,0 +1,105 @@
++[workspace]
++resolver = "2"
++members = ["crates/gpui", "crates/scheduler", "crates/zlog"]
++
++[workspace.package]
++edition = "2024"
++publish = false
++
++# Registry versions match gpui-pre 0.3.5 (zed@d89e9c2). Path members are the
++# three crates this workspace patches. Not a crates.io source dump.
++[workspace.dependencies]
++accesskit = { version = "0.24.0", features = ["enumn"] }
++anyhow = "1.0.86"
++async-channel = "2.5.0"
++async-task = "4.7"
++backtrace = "0.3"
++bitflags = "2.6.0"
++collections = { version = "=0.3.5", package = "gpui-pre-collections" }
++core-video = { version = "0.5.2", features = ["metal"] }
++criterion = { version = "0.5", features = ["html_reports"] }
++ctor = "1.0.12"
++derive_more = { version = "2.1.1", features = [
++    "add",
++    "add_assign",
++    "deref",
++    "deref_mut",
++    "display",
++    "from",
++    "from_str",
++    "mul",
++    "mul_assign",
++    "not",
++] }
++etagere = "0.2"
++flume = "0.12"
++futures = "0.3.34"
++futures-concurrency = "7.7.1"
++gpui_macros = { version = "=0.3.5", package = "gpui-pre-macros" }
++gpui_shared_string = { version = "=0.3.5", package = "gpui-pre-shared-string" }
++gpui_util = { version = "=0.3.5", package = "gpui-pre-util" }
++hdrhistogram = { version = "7", default-features = false }
++heapless = "0.9.2"
++http_client = { version = "=0.3.5", package = "gpui-pre-http-client" }
++image = { version = "0.25.1", default-features = false, features = [
++    "bmp",
++    "dds",
++    "exr",
++    "ff",
++    "gif",
++    "hdr",
++    "ico",
++    "jpeg",
++    "png",
++    "pnm",
++    "qoi",
++    "rayon",
++    "tga",
++    "tiff",
++    "webp",
++] }
++inventory = "0.3.19"
++itertools = "0.14.0"
++jiff = { version = "1", default-features = false, features = [
++    "std",
++    "tz-system",
++    "tzdb-bundle-platform",
++    "tzdb-zoneinfo",
++] }
++log = { version = "0.4.16", features = ["kv_unstable_serde", "serde"] }
++objc2 = "0.6"
++parking_lot = "0.12.1"
++pollster = "0.4.0"
++postage = { version = "0.5", features = ["futures-traits"] }
++profiling = "1"
++proptest = { version = "1", features = ["attr-macro"] }
++rand = "0.9"
++raw-window-handle = "0.6"
++refineable = { version = "=0.3.5", package = "gpui-pre-refineable" }
++regex = "1.5"
++resvg = { version = "0.46.0", default-features = false, features = [
++    "text",
++    "system-fonts",
++    "memmap-fonts",
++    "raster-images",
++] }
++scap = { version = "0.0.8-zed", default-features = false, package = "zed-scap" }
++scheduler = { path = "crates/scheduler", package = "gpui-pre-scheduler" }
++schemars = { version = "1.0", features = ["indexmap2"] }
++serde = { version = "1.0.221", features = ["derive", "rc"] }
++serde_json = { version = "1.0.144", features = ["preserve_order", "raw_value"] }
++slotmap = "1.0.6"
++smallvec = { version = "1.6", features = ["union", "const_new"] }
++stacksafe = "1.0"
++strum = { version = "0.28", features = ["derive"] }
++sum_tree = { version = "=0.3.5", package = "gpui-pre-sum-tree" }
++thiserror = "2.0.12"
++tracing = "0.1.40"
++url = "2.2"
++usvg = { version = "0.46.0", default-features = false }
++util_macros = { version = "=0.3.5", package = "gpui-pre-util-macros" }
++uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
++web-time = "1.1.0"
++windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Power"] }
++zlog = { path = "crates/zlog", package = "gpui-pre-zlog" }
++ztracing = { version = "=0.3.5", package = "gpui-pre-ztracing" }
+diff --git a/crates/gpui/Cargo.toml b/crates/gpui/Cargo.toml
+index 8797066..24aa415 100644
+--- a/crates/gpui/Cargo.toml
++++ b/crates/gpui/Cargo.toml
+@@ -1,9 +1,9 @@
+ [package]
+-name = "gpui"
+-version = "0.2.2"
++name = "gpui-pre"
++version = "0.3.5"
+ edition.workspace = true
+ authors = ["Nathan Sobo <nathan@zed.dev>"]
+-description = "Zed's GPU-accelerated UI framework"
++description = "Zed's GPU-accelerated UI framework (gpui-pre snapshot of zed@d89e9c2, chrono replaced with jiff)"
+ repository = "https://github.com/zed-industries/zed"
+ publish = true
+ license = "Apache-2.0"
+@@ -12,10 +12,6 @@ readme = "README.md"
+ keywords = ["desktop", "gui", "immediate"]
+ categories = ["gui"]
+ 
+-
+-[lints]
+-workspace = true
+-
+ [features]
+ default = ["font-kit", "wayland", "x11", "windows-manifest"]
+ test-support = [
+@@ -45,6 +41,7 @@ stacker = ["dep:stacksafe"]
+ [lib]
+ path = "src/gpui.rs"
+ doctest = false
++name = "gpui"
+ 
+ [dependencies]
+ accesskit.workspace = true
+@@ -72,7 +69,7 @@ parking = "2.0.0"
+ parking_lot.workspace = true
+ postage.workspace = true
+ proptest = { workspace = true, optional = true }
+-chrono.workspace = true
++jiff.workspace = true
+ profiling.workspace = true
+ rand.workspace = true
+ raw-window-handle.workspace = true
+@@ -122,8 +119,7 @@ uuid = { workspace = true, features = ["js"] }
+ 
+ [target.'cfg(target_os = "macos")'.dependencies]
+ core-video.workspace = true
+-# WARNING: If you change this, you must also publish a new version of zed-font-kit to crates.io
+-font-kit = { git = "https://github.com/zed-industries/font-kit", rev = "94b0f28166665e8fd2f53ff6d268a14955c82269", package = "zed-font-kit", version = "0.14.1-zed", optional = true }
++font-kit = { version = "0.14.1-zed", optional = true, package = "zed-font-kit" }
+ log.workspace = true
+ objc2 = { workspace = true, optional = true }
+ objc2-metal = { version = "0.3", optional = true }
+@@ -136,27 +132,6 @@ scap = { workspace = true, optional = true }
+ [target.'cfg(target_os = "windows")'.dependencies]
+ windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Power"] }
+ 
+-
+-[dev-dependencies]
+-backtrace.workspace = true
+-collections = { workspace = true, features = ["test-support"] }
+-env_logger.workspace = true
+-gpui_platform = { workspace = true, features = ["font-kit", "wayland", "x11"] }
+-gpui_util = { workspace = true }
+-lyon = { version = "1.0", features = ["extra"] }
+-rand.workspace = true
+-scheduler = { workspace = true, features = ["test-support"] }
+-unicode-segmentation = { workspace = true }
+-
+-[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+-http_client = { workspace = true, features = ["test-support"] }
+-proptest = { workspace = true }
+-reqwest_client = { workspace = true, features = ["test-support"] }
+-
+-[target.'cfg(target_family = "wasm")'.dev-dependencies]
+-wasm-bindgen = { workspace = true }
+-web-sys = { version = "0.3", features = ["console"] }
+-
+ [build-dependencies]
+ embed-resource = { version = "3.0", optional = true }
+ 
+diff --git a/crates/gpui/src/platform_scheduler.rs b/crates/gpui/src/platform_scheduler.rs
+index a555a5a..427de88 100644
+--- a/crates/gpui/src/platform_scheduler.rs
++++ b/crates/gpui/src/platform_scheduler.rs
+@@ -1,7 +1,7 @@
+ use crate::{PlatformDispatcher, RunnableMeta};
+ use async_task::Runnable;
+-use chrono::{DateTime, Utc};
+ use futures::channel::oneshot;
++use jiff::Timestamp;
+ use scheduler::Instant;
+ use scheduler::{
+     Clock, LocalExecutor, Priority, Scheduler, SessionId, Task, TestScheduler, Timer,
+@@ -180,8 +180,8 @@ struct PlatformClock {
+ }
+ 
+ impl Clock for PlatformClock {
+-    fn utc_now(&self) -> DateTime<Utc> {
+-        Utc::now()
++    fn utc_now(&self) -> Timestamp {
++        Timestamp::now()
+     }
+ 
+     fn now(&self) -> Instant {
+diff --git a/crates/gpui/src/window/a11y/debug.rs b/crates/gpui/src/window/a11y/debug.rs
+index ae98aa5..f7db456 100644
+--- a/crates/gpui/src/window/a11y/debug.rs
++++ b/crates/gpui/src/window/a11y/debug.rs
+@@ -81,7 +81,9 @@ impl A11yDebug {
+         self.last_active_descendant = active_descendant;
+         self.frame_number += 1;
+         self.last_frame = Some(CapturedFrame {
+-            rendered_at: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
++            rendered_at: jiff::ZonedDateTime::now()
++                .strftime("%Y-%m-%dT%H:%M:%S%.3f%:z")
++                .to_string(),
+             frame_number: self.frame_number,
+             window_title: window_title.cloned(),
+             node_count: update.nodes.len(),
+diff --git a/crates/scheduler/Cargo.toml b/crates/scheduler/Cargo.toml
+index bec534c..2a94c65 100644
+--- a/crates/scheduler/Cargo.toml
++++ b/crates/scheduler/Cargo.toml
+@@ -1,16 +1,16 @@
+ [package]
+-name = "scheduler"
+-version = "0.1.0"
++name = "gpui-pre-scheduler"
++version = "0.3.5"
+ edition.workspace = true
+ publish.workspace = true
+ license = "Apache-2.0"
+-
+-[lints]
+-workspace = true
++description = "Zed's scheduler crate (gpui-pre snapshot of zed@d89e9c2, chrono replaced with jiff)"
++repository = "https://github.com/zed-industries/zed"
+ 
+ [lib]
+ path = "src/scheduler.rs"
+ doctest = false
++name = "scheduler"
+ 
+ [features]
+ test-support = []
+@@ -28,7 +28,7 @@ wasm-threads = ["dep:wasm_thread", "flume/spin"]
+ [dependencies]
+ async-task.workspace = true
+ backtrace.workspace = true
+-chrono.workspace = true
++jiff.workspace = true
+ flume.workspace = true
+ futures.workspace = true
+ parking_lot.workspace = true
+@@ -36,8 +36,4 @@ rand.workspace = true
+ web-time.workspace = true
+ 
+ [target.'cfg(target_family = "wasm")'.dependencies]
+-# Forked because upstream is unmaintained and its worker bootstrap still calls
+-# the wasm-bindgen init function with the positional arguments deprecated in 0.2.93.
+-wasm_thread = { git = "https://github.com/zed-industries/wasm_thread", rev = "0cf96c7708dfb97ccf3da50347e25edcf75d6937", version = "0.3", features = [
+-    "es_modules",
+-], optional = true }
++wasm_thread = { version = "0.3", features = ["es_modules"], optional = true }
+diff --git a/crates/scheduler/src/clock.rs b/crates/scheduler/src/clock.rs
+index 8c98916..f31108b 100644
+--- a/crates/scheduler/src/clock.rs
++++ b/crates/scheduler/src/clock.rs
+@@ -1,11 +1,11 @@
+-use chrono::{DateTime, Utc};
++use jiff::{SignedDuration, Timestamp};
+ use parking_lot::Mutex;
+ use std::time::Duration;
+ 
+ pub use web_time::Instant;
+ 
+ pub trait Clock {
+-    fn utc_now(&self) -> DateTime<Utc>;
++    fn utc_now(&self) -> Timestamp;
+     fn now(&self) -> Instant;
+ }
+ 
+@@ -13,20 +13,20 @@ pub struct TestClock(Mutex<TestClockState>);
+ 
+ struct TestClockState {
+     now: Instant,
+-    utc_now: DateTime<Utc>,
++    utc_now: Timestamp,
+ }
+ 
+ impl TestClock {
+     pub fn new() -> Self {
+         const START_TIME: &str = "2025-07-01T23:59:58-00:00";
+-        let utc_now = DateTime::parse_from_rfc3339(START_TIME).unwrap().to_utc();
++        let utc_now: Timestamp = START_TIME.parse().unwrap();
+         Self(Mutex::new(TestClockState {
+             now: Instant::now(),
+             utc_now,
+         }))
+     }
+ 
+-    pub fn set_utc_now(&self, now: DateTime<Utc>) {
++    pub fn set_utc_now(&self, now: Timestamp) {
+         let mut state = self.0.lock();
+         state.utc_now = now;
+     }
+@@ -34,12 +34,12 @@ impl TestClock {
+     pub fn advance(&self, duration: Duration) {
+         let mut state = self.0.lock();
+         state.now += duration;
+-        state.utc_now += duration;
++        state.utc_now += SignedDuration::try_from(duration).unwrap();
+     }
+ }
+ 
+ impl Clock for TestClock {
+-    fn utc_now(&self) -> DateTime<Utc> {
++    fn utc_now(&self) -> Timestamp {
+         self.0.lock().utc_now
+     }
+ 
+diff --git a/crates/zlog/Cargo.toml b/crates/zlog/Cargo.toml
+index 46f2cff..c5e47cb 100644
+--- a/crates/zlog/Cargo.toml
++++ b/crates/zlog/Cargo.toml
+@@ -1,24 +1,21 @@
+ [package]
+-name = "zlog"
+-version = "0.1.0"
++name = "gpui-pre-zlog"
++version = "0.3.5"
+ edition.workspace = true
+ publish.workspace = true
+ license = "Apache-2.0"
+-
+-[lints]
+-workspace = true
++description = "Zed's zlog crate (gpui-pre snapshot of zed@d89e9c2, chrono replaced with jiff)"
++repository = "https://github.com/zed-industries/zed"
+ 
+ [lib]
+ path = "src/zlog.rs"
++name = "zlog"
+ 
+ [features]
+ default = []
+ 
+ [dependencies]
+ collections.workspace = true
+-chrono.workspace = true
++jiff.workspace = true
+ log.workspace = true
+ anyhow.workspace = true
+-
+-[dev-dependencies]
+-tempfile.workspace = true
+diff --git a/crates/zlog/src/sink.rs b/crates/zlog/src/sink.rs
+index 2aea9c9..3521b98 100644
+--- a/crates/zlog/src/sink.rs
++++ b/crates/zlog/src/sink.rs
+@@ -123,7 +123,7 @@ pub fn submit(mut record: Record) {
+         _ = writeln!(
+             &mut stdout,
+             "{} {ANSI_BOLD}{}{}{ANSI_RESET} {} {}",
+-            chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z"),
++            jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z"),
+             LEVEL_ANSI_COLORS[record.level as usize],
+             LEVEL_OUTPUT_STRINGS[record.level as usize],
+             SourceFmt {
+@@ -139,7 +139,7 @@ pub fn submit(mut record: Record) {
+         _ = writeln!(
+             &mut stdout,
+             "{} {ANSI_BOLD}{}{}{ANSI_RESET} {} {}",
+-            chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z"),
++            jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z"),
+             LEVEL_ANSI_COLORS[record.level as usize],
+             LEVEL_OUTPUT_STRINGS[record.level as usize],
+             SourceFmt {
+@@ -176,7 +176,7 @@ pub fn submit(mut record: Record) {
+             _ = writeln!(
+                 &mut writer,
+                 "{} {} {} {}",
+-                chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z"),
++                jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z"),
+                 LEVEL_OUTPUT_STRINGS[record.level as usize],
+                 SourceFmt {
+                     scope: record.scope,

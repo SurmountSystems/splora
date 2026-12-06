@@ -921,7 +921,9 @@ static RULES: &[StyleRule] = &[
             ),
         ],
         leptos_css: "background-color: #653b9c; box-shadow: rgba(173, 125, 229, 0.4980392157) 0px 0px 12px -2px;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/transactions-list/transactions-list.component.scss",
@@ -931,7 +933,9 @@ static RULES: &[StyleRule] = &[
             ("box-shadow", "#ad7de5 0px 0px 18px -2px"),
         ],
         leptos_css: "background-color: #8457bb; box-shadow: #ad7de5 0px 0px 18px -2px;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/transactions-list/transactions-list.component.scss",
@@ -944,6 +948,8 @@ static RULES: &[StyleRule] = &[
             ),
         ],
         leptos_css: "background-color: #653b9c; box-shadow: rgba(173, 125, 229, 0.4980392157) 0px 0px 12px -2px;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
 ];

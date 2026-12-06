@@ -29,6 +29,7 @@ use splora_frontend_shared::{
 
 use crate::api::{ClientError, ClientRequest, ExplorerClient, ExplorerGet, ExplorerPost};
 use crate::popup::NpubPopupModel;
+use crate::pqb::{is_pqb_v1_script, script_hash_hex};
 
 /// Which screen the shell is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1076,7 +1077,13 @@ impl AddressScreen {
                 }
             }
         }
-        if !self.use_scripthash {
+        if self.use_scripthash {
+            // address.component.html scripthash h1. QR stays off this route.
+            lines.insert(0, "Script hash".to_string());
+            if let Some(label) = pqb_v1_label(&txs_body, script) {
+                lines.push(label.to_string());
+            }
+        } else {
             // address.component.html line 3. The h1 is its own line.
             lines.insert(0, "Address".to_string());
             if let Some(badge) = p2wpkh_address_badge(client.network(), script)
@@ -3646,6 +3653,11 @@ fn render_tx_parties(
             "output address {address} value {}",
             blinded_value_text(output)
         ));
+        if is_pqb_v1_script(&output.script_pubkey) {
+            if let Some(hash) = script_hash_hex(&output.script_pubkey) {
+                lines.push(format!("/scripthash/{hash}"));
+            }
+        }
         push_script_type(&mut lines, "output", &output.script_pubkey_type);
         push_output_type(&mut lines, &output.script_pubkey_type);
         push_transaction_fee_label(&mut lines, output);
@@ -5048,6 +5060,31 @@ fn highlight_lines(body: &str, viewed: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut lines = Vec::new();
+    if is_64_hex(viewed) {
+        for tx in &txs {
+            let inputs =
+                tx.vin
+                    .iter()
+                    .filter(|input| {
+                        input.prevout.as_ref().is_some_and(|prevout| {
+                            script_hash_matches(viewed, &prevout.script_pubkey)
+                        })
+                    })
+                    .count();
+            let outputs = tx
+                .vout
+                .iter()
+                .filter(|output| script_hash_matches(viewed, &output.script_pubkey))
+                .count();
+            for _ in 0..inputs {
+                lines.push(format!("highlight input {viewed}"));
+            }
+            for _ in 0..outputs {
+                lines.push(format!("highlight output {viewed}"));
+            }
+        }
+        return lines;
+    }
     for count in splora_frontend_shared::highlight_counts(viewed, &txs) {
         for _ in 0..count.inputs {
             lines.push(format!("highlight input {viewed}"));
@@ -5057,6 +5094,30 @@ fn highlight_lines(body: &str, viewed: &str) -> Vec<String> {
         }
     }
     lines
+}
+
+fn script_hash_matches(viewed: &str, script_hex: &str) -> bool {
+    script_hash_hex(script_hex).is_some_and(|hash| hash.eq_ignore_ascii_case(viewed))
+}
+
+fn pqb_v1_label(txs_body: &str, viewed: &str) -> Option<&'static str> {
+    let txs =
+        serde_json::from_str::<Vec<splora_frontend_shared::wire::Transaction>>(txs_body).ok()?;
+    let labeled = |script: &str| script_hash_matches(viewed, script) && is_pqb_v1_script(script);
+    for tx in &txs {
+        if tx.vout.iter().any(|output| labeled(&output.script_pubkey)) {
+            return Some("PQB v1");
+        }
+        if tx.vin.iter().any(|input| {
+            input
+                .prevout
+                .as_ref()
+                .is_some_and(|prevout| labeled(&prevout.script_pubkey))
+        }) {
+            return Some("PQB v1");
+        }
+    }
+    None
 }
 
 fn poison_network_name(network: Network) -> &'static str {

@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Unlicense
+#
+# async-channel 2.5.0 (smol-rs/async-channel tag v2.5.0) requires
+# pin-project-lite 0.2.11. That caret is yanked on Menhera 3-day
+# (0.2.11 through 0.2.18 yanked). Unyanked 3-day lines are 0.1.12,
+# 0.2.5, and 0.2.6. This one-line change relaxes the requirement to
+# 0.2.6. It does not copy async-channel src into this product tree.
+# Apply with `just prepare-async-channel-pin-project-lite`.
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/async-channel/blob/v2.5.0/Cargo.toml
+diff --git a/Cargo.toml b/Cargo.toml
+index 1111111..2222222 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -18,7 +18,7 @@ exclude = ["/.*"]
+ concurrent-queue = { version = "2.5", default-features = false }
+ event-listener-strategy = { version = "0.5.4", default-features = false }
+ futures-core = { version = "0.3.5", default-features = false }
+-pin-project-lite = "0.2.11"
++pin-project-lite = "0.2.6"
+ 
+ portable-atomic = { version = "1", default-features = false, features = ["require-cas"], optional = true }
+ portable-atomic-util = { version = "0.2", default-features = false, features = ["alloc"], optional = true }

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Unlicense
+#
+# async-lock tag v3.4.2 (smol-rs/async-lock) requires pin-project-lite
+# 0.2.11. That caret is yanked on Menhera 3-day (0.2.11 through 0.2.18
+# yanked, 0.2.19 absent). Unyanked 3-day lines are 0.1.12, 0.2.5, and
+# 0.2.6. The published crate is 3.4.2; this git tag still writes
+# version = "3.4.1", so cargo would keep crates.io 3.4.2 (still
+# ^0.2.11) unless the patched clone advertises 3.4.2. Two edits in
+# Cargo.toml: package version 3.4.2, pin-project-lite 0.2.6. No crate
+# src in this product tree. Applied in
+# /home/hunter/.cache/splora-patches/async-lock-3.4.2
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/async-lock/blob/v3.4.2/Cargo.toml
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -3,7 +3,7 @@ name = "async-lock"
+ # When publishing a new version:
+ # - Update CHANGELOG.md
+ # - Create "v3.x.y" git tag
+-version = "3.4.1"
++version = "3.4.2"
+ authors = ["Stjepan Glavina <stjepang@gmail.com>"]
+ edition = "2021"
+ rust-version = "1.85"
+@@ -17,7 +17,7 @@ exclude = ["/.*"]
+ [dependencies]
+ event-listener = { version = "5.0.0", default-features = false }
+ event-listener-strategy = { version = "0.5.0", default-features = false }
+-pin-project-lite = "0.2.11"
++pin-project-lite = "0.2.6"
+ 
+ [target.'cfg(loom)'.dependencies]
+ loom = { version = "0.7", optional = true }

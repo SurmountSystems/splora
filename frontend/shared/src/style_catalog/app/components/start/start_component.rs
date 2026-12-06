@@ -306,56 +306,72 @@ static RULES: &[StyleRule] = &[
         selector_path: "@keyframes position 0%, 12.4%",
         properties: &[("margin-top", "10vw"), ("margin-left", "50%")],
         leptos_css: "margin-top: 10vw; margin-left: 50%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 12.5%, 24.9%",
         properties: &[("margin-top", "22vw"), ("margin-left", "35%")],
         leptos_css: "margin-top: 22vw; margin-left: 35%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 25%, 37.4%",
         properties: &[("margin-top", "15vw"), ("margin-left", "80%")],
         leptos_css: "margin-top: 15vw; margin-left: 80%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 37.5%, 49.9%",
         properties: &[("margin-top", "28vw"), ("margin-left", "72%")],
         leptos_css: "margin-top: 28vw; margin-left: 72%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 50%, 62.4%",
         properties: &[("margin-top", "22vw"), ("margin-left", "37%")],
         leptos_css: "margin-top: 22vw; margin-left: 37%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 62.5%, 74.9%",
         properties: &[("margin-top", "10vw"), ("margin-left", "66%")],
         leptos_css: "margin-top: 10vw; margin-left: 66%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 75%, 87.4%",
         properties: &[("margin-top", "25vw"), ("margin-left", "49%")],
         leptos_css: "margin-top: 25vw; margin-left: 49%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",
         selector_path: "@keyframes position 87.5%, 99.9%",
         properties: &[("margin-top", "18vw"), ("margin-left", "58%")],
         leptos_css: "margin-top: 18vw; margin-left: 58%;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/start/start.component.scss",

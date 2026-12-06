@@ -1,5 +1,7 @@
 use crate::FAIL_CLOSED;
-use crate::browser::{browser_signer_present, page_origin, signed_get};
+use crate::browser::browser_signer_present;
+#[cfg(target_arch = "wasm32")]
+use crate::browser::{page_origin, signed_get};
 use crate::liquid::{
     asset_cards_markup, asset_confirmed_page_request, asset_history_markup, liquid_asset_requests,
     registry_entry_markup, registry_entry_request, registry_list_markup, registry_list_request,
@@ -1405,7 +1407,15 @@ fn AddressPage() -> impl IntoView {
         }
     });
     view! {
-        <h1>"Address"</h1>
+        <Show
+            when=move || {
+                let addr = params.with(|p| p.get("addr").unwrap_or_default());
+                opened_scripthash(&addr)
+            }
+            fallback=|| view! { <h1>"Address"</h1> }
+        >
+            <h1>"Script hash"</h1>
+        </Show>
         <div inner_html=move || {
             let stats = stats_body.get();
             let txs = txs_body.get();
@@ -2222,10 +2232,7 @@ pub fn RbfPage() -> impl IntoView {
         .requests
         .into_iter()
         .filter(|request| {
-            matches!(
-                *request,
-                "GET /api/v1/replacements" | "GET /api/v1/fullrbf/replacements"
-            )
+            *request == "GET /api/v1/replacements" || *request == "GET /api/v1/fullrbf/replacements"
         })
         .collect();
     view! {

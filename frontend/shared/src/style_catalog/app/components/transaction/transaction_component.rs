@@ -445,21 +445,27 @@ static RULES: &[StyleRule] = &[
         selector_path: "@keyframes shadowyBackground 0%",
         properties: &[("box-shadow", "0px 0px 20px #eba814")],
         leptos_css: "box-shadow: 0px 0px 20px #eba814;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/transaction/transaction.component.scss",
         selector_path: "@keyframes shadowyBackground 50%",
         properties: &[("box-shadow", "0px 0px 20px rgba(235, 168, 20, 0.3)")],
         leptos_css: "box-shadow: 0px 0px 20px rgba(235, 168, 20, 0.3);",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/transaction/transaction.component.scss",
         selector_path: "@keyframes shadowyBackground 100%",
         properties: &[("box-shadow", "0px 0px 20px #ffae00")],
         leptos_css: "box-shadow: 0px 0px 20px #ffae00;",
-        gpui: GpuiOutcome::Paint,
+        gpui: GpuiOutcome::NotAWidget {
+            feature: "keyframes",
+        },
     },
     StyleRule {
         source_path: "app/components/transaction/transaction.component.scss",

@@ -313,11 +313,12 @@ pub struct UreqExplorer;
 
 impl ExplorerGet for UreqExplorer {
     fn get_text(&self, url: &str) -> Result<String, ClientError> {
-        let response = ureq::get(url)
+        let mut response = ureq::get(url)
             .call()
             .map_err(|err| ClientError::Http(err.to_string()))?;
         response
-            .into_string()
+            .body_mut()
+            .read_to_string()
             .map_err(|err| ClientError::Http(err.to_string()))
     }
 }
@@ -327,12 +328,13 @@ impl ExplorerPost for UreqExplorer {
         if request.method != "POST" {
             return Err(ClientError::BadPath);
         }
-        let response = ureq::post(&request.url)
-            .set("Content-Type", request.content_type)
-            .send_string(&request.body)
+        let mut response = ureq::post(&request.url)
+            .header("Content-Type", request.content_type)
+            .send(request.body.as_str())
             .map_err(|err| ClientError::Http(err.to_string()))?;
         response
-            .into_string()
+            .body_mut()
+            .read_to_string()
             .map_err(|err| ClientError::Http(err.to_string()))
     }
 }

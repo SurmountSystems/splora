@@ -1,18 +1,11 @@
+#[cfg(target_arch = "wasm32")]
 use crate::auth::ClientError;
+#[cfg(target_arch = "wasm32")]
 use splora_api::Network;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn browser_signer_present() -> bool {
     false
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub async fn signed_get(
-    _origin: &str,
-    _network: Network,
-    _indexer_path: &str,
-) -> Result<String, ClientError> {
-    Err(ClientError::MissingSigner)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -34,11 +27,6 @@ pub fn page_origin() -> String {
         .and_then(|window| window.location().origin().ok())
         .filter(|origin| !origin.is_empty())
         .unwrap_or_else(|| splora_api::BASE_URL.to_string())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn page_origin() -> String {
-    splora_api::BASE_URL.to_string()
 }
 
 #[cfg(target_arch = "wasm32")]

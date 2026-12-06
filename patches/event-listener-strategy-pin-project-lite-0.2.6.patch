@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Unlicense
+#
+# event-listener-strategy 0.5.4 requires pin-project-lite 0.2.12.
+# That caret is yanked on Menhera 3-day (0.2.12 through 0.2.18 yanked).
+# Unyanked 3-day lines are 0.1.12, 0.2.5, and 0.2.6. This one-line
+# change relaxes the requirement to 0.2.6. It does not copy crate src
+# into this product tree. Apply with
+# `just prepare-event-listener-strategy-pin-project-lite`.
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/event-listener-strategy/blob/v0.5.4/Cargo.toml
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -14,7 +14,7 @@ exclude = ["/.*"]
+ 
+ [dependencies]
+ event-listener = { version = "5.0.0", default-features = false }
+-pin-project-lite = "0.2.12"
++pin-project-lite = "0.2.6"
+ 
+ [features]
+ default = ["std"]
