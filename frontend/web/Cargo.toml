@@ -23,8 +23,9 @@ leptos_router = { version = "=0.8.17", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.1"
-# Unyanked on Menhera 3d. 0.2.11-0.2.18 are yanked. 0.2.19 is absent.
-pin-project-lite = "=0.2.6"
+# Extra-disk is crates.io. Caret so 0.2.17 or 0.2.18 can unify with leptos 0.8.23.
+# Menhera 3d still yanks 0.2.11-0.2.18; laptop cargo keeps .cargo/config.toml replace-with.
+pin-project-lite = "^0.2.6"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
@@ -40,32 +41,7 @@ splora = { path = "../.." }
 # dep. os-rng is required for Keys::generate.
 nostr = { version = "=0.45.9", default-features = false, features = ["std", "os-rng", "nip98"] }
 
-# Web is its own workspace, so root [patch.crates-io] does not apply.
-# Reuse Shared's tracing 0.1.40 clone (one-line pin-project-lite 0.2.6 patch).
-# Helper: `just prepare-tracing-pin-project-lite`. Not a crates.io dump.
-# throw_error 0.3.1 is leptos-rs/leptos tag v0.8.23 crate path any_error
-# with pin-project-lite rewritten to 0.2.6. Not a crates.io dump.
-# async-lock 3.5.0, event-listener 5.4.2, event-listener-strategy 0.5.4,
-# and async-channel 2.5.0 are official smol-rs tags plus pin-project-lite
-# 0.2.6. Shared's gpui-pre 0.3.5 pulls async-channel ^2.5.0. The git crate
-# version must match the crates.io line [patch] replaces. Not a crates.io
-# dump. Helper: `just prepare-async-channel-pin-project-lite`.
-# The splora path dep needs the same HTTP/3 patches as root so this lock
-# takes h3 0.0.8 / h3-quinn 0.0.10 / quinn 0.11.x with pin-project-lite
-# 0.2.6. Helpers: `just prepare-h3-pin-project-lite` and
-# `just prepare-hyperlocal-pin-project-lite`. Not a crates.io dump.
-# Shared's gpui-pre 0.3.5 git clone drops chrono. Same file:// rev as Shared.
-# Advertised version stays 0.3.5. Not a crates.io dump.
-[patch.crates-io]
-tracing = { git = "file:///home/hunter/.cache/splora-patches/tracing-0.1.40", rev = "a9e8b454a725d072dad548640a16eb1ce1c844c8" }
-throw_error = { git = "file:///home/hunter/.cache/splora-patches/throw_error-0.3.1", rev = "3925b38c2d25326806bacefa3b8213586f9f04e9" }
-async-channel = { git = "file:///home/hunter/.cache/splora-patches/async-channel-2.5.0", rev = "48951956a350d0b9d71198b7333cdb7029ca942a" }
-async-lock = { git = "file:///home/hunter/.cache/splora-patches/async-lock-3.5.0", rev = "bbf44c35bfe307130163c25a60eecee0f1e453b9" }
-event-listener = { git = "file:///home/hunter/.cache/splora-patches/event-listener-5.4.2", rev = "1ed45ea0c0b311561de0cb9c81f8c8f07e2aec6a" }
-event-listener-strategy = { git = "file:///home/hunter/.cache/splora-patches/event-listener-strategy-0.5.4", rev = "1c3c9b04270d20d285ba3f31bdf1033a95332164" }
-gpui-pre = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }
-gpui-pre-scheduler = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }
-gpui-pre-zlog = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }
-h3 = { git = "file:///home/hunter/.cache/splora-patches/h3-0.0.8", rev = "f4ec9d1235153cb2fc7853514782bdc3070f15a7" }
-h3-quinn = { git = "file:///home/hunter/.cache/splora-patches/h3-0.0.8", rev = "f4ec9d1235153cb2fc7853514782bdc3070f15a7" }
-hyperlocal = { git = "file:///home/hunter/.cache/splora-patches/hyperlocal-0.9.1", rev = "aa975c2f69900e02782d192024cc57169127065d" }
+# Extra-disk cannot fetch laptop git clones under ~/.cache/splora-patches.
+# This workspace has no crates-io patch table. crates.io tracing, throw_error,
+# async-channel, async-lock, event-listener, event-listener-strategy, gpui-pre,
+# h3, h3-quinn, and hyperlocal unify with the pin-project-lite caret above.

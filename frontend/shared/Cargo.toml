@@ -14,30 +14,13 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # RFC 3339 unix formatting. Uses jiff. Not chrono.
 jiff = { version = "1", default-features = false, features = ["std"] }
-# Unyanked on Menhera 3d. 0.2.11-0.2.18 are yanked. 0.2.19 is absent.
-pin-project-lite = "=0.2.6"
+# Caret so extra-disk crates.io can unify with leptos 0.8.23 and h3
+# (0.2.17 or 0.2.18). Menhera 3d still yanks 0.2.11-0.2.18. Laptop
+# .cargo/config.toml keeps menhera. Extra-disk omits that file.
+pin-project-lite = "^0.2.6"
 # Shared exact-pins gpui-pre =0.3.5. Native must match that Style type.
 # Menhera also lists gpui-pre 0.3.15, and that line still depends on chrono.
 gpui = { package = "gpui-pre", version = "=0.3.5", default-features = false, features = ["x11"] }
 
 [dev-dependencies]
 splora-native = { path = "../native" }
-
-# Shared is its own workspace, so root [patch.crates-io] does not apply.
-# gpui-pre 0.3.5 pulls tracing 0.1.40 and async-channel 2.5.0. Those
-# crates need pin-project-lite ^0.2.9 / ^0.2.11, yanked on Menhera 3d.
-# Reuse the same git clones native already patches. Not a crates.io dump.
-[patch.crates-io]
-tracing = { git = "file:///home/hunter/.cache/splora-patches/tracing-0.1.40", rev = "a9e8b454a725d072dad548640a16eb1ce1c844c8" }
-async-channel = { git = "file:///home/hunter/.cache/splora-patches/async-channel-2.5.0", rev = "48951956a350d0b9d71198b7333cdb7029ca942a" }
-event-listener = { git = "file:///home/hunter/.cache/splora-patches/event-listener-5.4.2", rev = "1ed45ea0c0b311561de0cb9c81f8c8f07e2aec6a" }
-event-listener-strategy = { git = "file:///home/hunter/.cache/splora-patches/event-listener-strategy-0.5.4", rev = "1c3c9b04270d20d285ba3f31bdf1033a95332164" }
-async-lock = { git = "file:///home/hunter/.cache/splora-patches/async-lock-3.4.2", rev = "6cfc9c11d961f75918325d004b9e8f348b8ff6ea" }
-async-broadcast = { git = "file:///home/hunter/.cache/splora-patches/async-broadcast-0.7.2", rev = "7543d1f6640847413442d6ff0ab87dcadb26c9c9" }
-polling = { git = "file:///home/hunter/.cache/splora-patches/polling-3.12.0", rev = "e7468a4801ed85005ba7f3fb1e064db339767515" }
-# Official zed d89e9c2 gpui/scheduler/zlog plus
-# patches/gpui-pre-0.3.5-drop-chrono.patch. Drops chrono for jiff.
-# Helper: `just prepare-gpui-pre-drop-chrono`. Not a crates.io dump.
-gpui-pre = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }
-gpui-pre-scheduler = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }
-gpui-pre-zlog = { git = "file:///home/hunter/.cache/splora-patches/gpui-pre-0.3.5", rev = "ae5a9bfb81159bc2f37b0a3e2f9061914fb73c78" }

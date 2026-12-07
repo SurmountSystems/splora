@@ -874,7 +874,7 @@ mod tests {
     /// (`useSystemRocksdb = true`). ELF NEEDED librocksdb. Not the bundled
     /// rocksdb stub. Not mold in `.comment`. CLI cache stays 24.
     #[test]
-    fn packaging_pins_rust_198_edition_2024_and_system_rocksdb() {
+    fn packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb() {
         let toolchain = include_str!("../rust-toolchain");
         let cargo = include_str!("../Cargo.toml");
         let flake = include_str!("../flake.nix");

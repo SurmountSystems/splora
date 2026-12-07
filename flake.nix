@@ -53,9 +53,9 @@
 
           # Link nixpkgs rocksdb. Use clang / default ld. Never gcc
           # -fuse-ld= plus a mold store path. Mold stays off.
-          # src/config.rs packaging_pins_rust_198_edition_2024_and_system_rocksdb
-          # asserts useSystemRocksdb = true. ELF NEEDED librocksdb is still
-          # unproven until a builder runs rocksdbMoldLink.
+          # src/config.rs packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb
+          # asserts rustc 1.100.1 and useSystemRocksdb = true. ELF NEEDED
+          # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
           # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.
