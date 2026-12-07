@@ -43,14 +43,19 @@
         pkgs:
         let
           inherit (pkgs) lib;
-          rustToolchain = pkgs.rust-bin.stable."1.100.0".default;
+          # Linux default profile sets enableLibsecret. That wraps cargo
+          # with libsecret, whose build inputs pull gjs, gtk, sassc, and
+          # libsass. Offline locked builds do not use that credential helper.
+          rustToolchain = pkgs.rust-bin.stable."1.100.1".default.override {
+            enableLibsecret = false;
+          };
           craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
           # Link nixpkgs rocksdb. Use clang / default ld. Never gcc
           # -fuse-ld= plus a mold store path. Mold stays off.
-          # src/config.rs packaging_pins_rust_198_edition_2024_and_system_rocksdb
-          # asserts useSystemRocksdb = true. ELF NEEDED librocksdb is still
-          # unproven until a builder runs rocksdbMoldLink.
+          # src/config.rs packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb
+          # asserts rustc 1.100.1 and useSystemRocksdb = true. ELF NEEDED
+          # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
           # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.

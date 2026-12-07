@@ -1058,6 +1058,7 @@ fn bech32_shape(s: &str, hrp: fn(u8) -> bool, data: fn(u8) -> bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(feature = "liquid"))]
     use bitcoin::hashes::Hash;
 
     fn genesis_addr() -> &'static str {
@@ -1134,6 +1135,64 @@ mod tests {
         assert!(buckets.get("mempool").unwrap().is_array());
         assert!(buckets.get("confirmed").unwrap().is_array());
         assert!(buckets.get("removed").unwrap().is_array());
+    }
+
+    /// Named contract from mempool/mempool
+    /// `backend/src/__tests__/api/websocket-scriptpubkeys.test.ts`: a mempool
+    /// drop with no added txs still emits `multi-scriptpubkey-transactions`
+    /// with a full object in `removed`. Angular scripthash pages subscribe
+    /// with `track-scriptpubkeys` and apply removals first so an RBF
+    /// replacement does not double-count UTXOs.
+    #[test]
+    fn on_mempool_track_scriptpubkeys_emits_removed_when_added_empty() {
+        let mut state = ClientState::default();
+        let _ = handle_client_json(&mut state, json!({ "track-scriptpubkeys": [sample_spk()] }));
+        let tx = json!({
+            "txid": "aa".repeat(32),
+            "vin": [],
+            "vout": [{ "scriptpubkey": sample_spk(), "value": 1000 }],
+        });
+        let ev = state
+            .on_mempool(&[], &[tx.clone()])
+            .expect("removed-only scriptpubkey notify");
+        let buckets = &ev["multi-scriptpubkey-transactions"][sample_spk()];
+        assert!(
+            buckets["mempool"].as_array().expect("mempool").is_empty(),
+            "removed-only notify must not invent mempool txs"
+        );
+        let removed = buckets["removed"].as_array().expect("removed");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0]["txid"], tx["txid"]);
+        assert!(
+            removed[0].get("vout").is_some(),
+            "removed must keep the transaction body, not a txid stub"
+        );
+    }
+
+    /// Named contract from the same mempool websocket test: confirmed
+    /// `track-scriptpubkeys` txs keep the status object the notifier already
+    /// filled. This tree does not invent block hash, height, or time here.
+    #[test]
+    fn on_block_track_scriptpubkeys_keeps_confirmed_status() {
+        let mut state = ClientState::default();
+        let _ = handle_client_json(&mut state, json!({ "track-scriptpubkeys": [sample_spk()] }));
+        let tx = json!({
+            "txid": "bb".repeat(32),
+            "status": {
+                "confirmed": true,
+                "block_height": 10,
+                "block_hash": "11".repeat(32),
+                "block_time": 1,
+            },
+            "vin": [],
+            "vout": [{ "scriptpubkey": sample_spk(), "value": 1000 }],
+        });
+        let ev = state.on_block(&[tx.clone()]).expect("scriptpubkey block");
+        let confirmed = ev["multi-scriptpubkey-transactions"][sample_spk()]["confirmed"]
+            .as_array()
+            .expect("confirmed");
+        assert_eq!(confirmed.len(), 1);
+        assert_eq!(confirmed[0]["status"], tx["status"]);
     }
 
     #[test]

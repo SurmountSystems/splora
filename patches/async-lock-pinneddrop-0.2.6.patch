@@ -1,0 +1,421 @@
+# SPDX-License-Identifier: Unlicense
+#
+# async-lock 3.5.0 and 3.4.2 use pin_project! { impl PinnedDrop ... } which
+# pin-project-lite 0.2.6 does not parse (PinnedDrop landed in 0.2.9).
+# 0.2.6 also forbids Drop on pin_project! types. This replaces those
+# PinnedDrop blocks (AcquireSlow, UpgradeArcInner, RawWrite, RawUpgrade)
+# with manual pin projection and Drop. Src hunks match both official
+# tags. It does not copy async-lock src into this product tree. Apply
+# with `just prepare-async-lock-pin-project-lite` after the requirement
+# patch.
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/async-lock/blob/v3.5.0/src/rwlock/raw.rs
+# https://github.com/smol-rs/async-lock/blob/v3.4.2/src/rwlock/raw.rs
+diff --git a/src/mutex.rs b/src/mutex.rs
+--- a/src/mutex.rs
++++ b/src/mutex.rs
+@@ -4,7 +4,7 @@ use core::fmt;
+ use core::marker::{PhantomData, PhantomPinned};
+ use core::ops::{Deref, DerefMut};
+ use core::pin::Pin;
+-use core::task::{ready, Poll};
++use core::task::{Poll, ready};
+ 
+ use alloc::sync::Arc;
+ 
+@@ -15,7 +15,7 @@ use crate::sync::atomic::{AtomicUsize, Ordering};
+ use std::time::{Duration, Instant};
+ 
+ use event_listener::{Event, EventListener};
+-use event_listener_strategy::{easy_wrapper, EventListenerFuture};
++use event_listener_strategy::{EventListenerFuture, easy_wrapper};
+ 
+ /// An async mutex.
+ ///
+@@ -368,11 +368,12 @@ impl<'a, T: ?Sized> EventListenerFuture for LockInner<'a, T> {
+             }
+         }
+ 
+-        ready!(this
+-            .acquire_slow
+-            .as_pin_mut()
+-            .unwrap()
+-            .poll_with_strategy(strategy, context));
++        ready!(
++            this.acquire_slow
++                .as_pin_mut()
++                .unwrap()
++                .poll_with_strategy(strategy, context)
++        );
+         Poll::Ready(MutexGuard(this.mutex))
+     }
+ }
+@@ -442,38 +443,62 @@ impl<T: ?Sized> EventListenerFuture for LockArcInnards<T> {
+     }
+ }
+ 
+-pin_project_lite::pin_project! {
+-    /// Future for acquiring the mutex slowly.
+-    struct AcquireSlow<B: Borrow<Mutex<T>>, T: ?Sized> {
+-        // Reference to the mutex.
+-        mutex: Option<B>,
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++struct AcquireSlow<B: Borrow<Mutex<T>>, T: ?Sized> {
++    // Reference to the mutex.
++    mutex: Option<B>,
+ 
+-        // The event listener waiting on the mutex.
+-        listener: Option<EventListener>,
++    // The event listener waiting on the mutex.
++    listener: Option<EventListener>,
+ 
+-        // The point at which the mutex lock was started.
+-        start: Start,
++    // The point at which the mutex lock was started.
++    start: Start,
+ 
+-        // This lock operation is starving.
+-        starved: bool,
++    // This lock operation is starving.
++    starved: bool,
+ 
+-        // Capture the `T` lifetime.
+-        #[pin]
+-        _marker: PhantomData<T>,
++    // Capture the `T` lifetime.
++    _marker: PhantomData<T>,
+ 
+-        // Keeping this type `!Unpin` enables future optimizations.
+-        #[pin]
+-        _pin: PhantomPinned
+-    }
++    // Keeping this type `!Unpin` enables future optimizations.
++    _pin: PhantomPinned,
++}
++
++struct AcquireSlowProj<'__pin, B: Borrow<Mutex<T>>, T: ?Sized> {
++    mutex: &'__pin mut Option<B>,
++    listener: &'__pin mut Option<EventListener>,
++    start: &'__pin mut Start,
++    starved: &'__pin mut bool,
++    _marker: PhantomData<T>,
++}
+ 
+-    impl<T: ?Sized, B: Borrow<Mutex<T>>> PinnedDrop for AcquireSlow<B, T> {
+-        fn drop(this: Pin<&mut Self>) {
+-            // Make sure the starvation counter is decremented.
+-            this.take_mutex();
++impl<T: ?Sized, B: Borrow<Mutex<T>>> AcquireSlow<B, T> {
++    fn project<'__pin>(self: Pin<&'__pin mut Self>) -> AcquireSlowProj<'__pin, B, T> {
++        // SAFETY: `_marker` and `_pin` stay pinned; they are never moved.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            AcquireSlowProj {
++                mutex: &mut this.mutex,
++                listener: &mut this.listener,
++                start: &mut this.start,
++                starved: &mut this.starved,
++                _marker: PhantomData,
++            }
+         }
+     }
+ }
+ 
++impl<T: ?Sized, B: Borrow<Mutex<T>>> Drop for AcquireSlow<B, T> {
++    fn drop(&mut self) {
++        // Make sure the starvation counter is decremented.
++        // SAFETY: this is the former `PinnedDrop` body. `Drop::drop` runs
++        // once, and pinned fields are not moved.
++        let this = unsafe { Pin::new_unchecked(self) };
++        this.take_mutex();
++    }
++}
++
+ /// `pin_project_lite` doesn't support `#[cfg]` yet, so we have to do this manually.
+ struct Start {
+     #[cfg(all(feature = "std", not(target_family = "wasm")))]
+diff --git a/src/rwlock/futures.rs b/src/rwlock/futures.rs
+--- a/src/rwlock/futures.rs
++++ b/src/rwlock/futures.rs
+@@ -1,7 +1,7 @@
+ use core::fmt;
+ use core::mem::ManuallyDrop;
+ use core::pin::Pin;
+-use core::task::{ready, Poll};
++use core::task::{Poll, ready};
+ 
+ use alloc::sync::Arc;
+ 
+@@ -11,7 +11,7 @@ use super::{
+     RwLockUpgradableReadGuardArc, RwLockWriteGuard, RwLockWriteGuardArc,
+ };
+ 
+-use event_listener_strategy::{easy_wrapper, EventListenerFuture, Strategy};
++use event_listener_strategy::{EventListenerFuture, Strategy, easy_wrapper};
+ 
+ easy_wrapper! {
+     /// The future returned by [`RwLock::read`].
+@@ -403,44 +403,62 @@ easy_wrapper! {
+     pub(crate) wait();
+ }
+ 
+-pin_project_lite::pin_project! {
+-    /// The future returned by [`RwLockUpgradableReadGuardArc::upgrade`].
+-    struct UpgradeArcInner<T: ?Sized> {
+-        // Raw read lock upgrade future, doesn't depend on `T`.
+-        // `'static` is a lie, this field is actually referencing the
+-        // `Arc` data. But since this struct also stores said `Arc`, we know
+-        // this value will be alive as long as the struct is.
+-        //
+-        // Yes, one field of the `ArcUpgrade` struct is referencing another.
+-        // Such self-references are usually not sound without pinning.
+-        // However, in this case, there is an indirection via the heap;
+-        // moving the `ArcUpgrade` won't move the heap allocation of the `Arc`,
+-        // so the reference inside `RawUpgrade` isn't invalidated.
+-        #[pin]
+-        pub(super) raw: ManuallyDrop<RawUpgrade<'static>>,
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++struct UpgradeArcInner<T: ?Sized> {
++    // Raw read lock upgrade future, doesn't depend on `T`.
++    // `'static` is a lie, this field is actually referencing the
++    // `Arc` data. But since this struct also stores said `Arc`, we know
++    // this value will be alive as long as the struct is.
++    //
++    // Yes, one field of the `ArcUpgrade` struct is referencing another.
++    // Such self-references are usually not sound without pinning.
++    // However, in this case, there is an indirection via the heap;
++    // moving the `ArcUpgrade` won't move the heap allocation of the `Arc`,
++    // so the reference inside `RawUpgrade` isn't invalidated.
++    pub(super) raw: ManuallyDrop<RawUpgrade<'static>>,
+ 
+-        // Pointer to the value protected by the lock. Invariant in `T`.
+-        pub(super) lock: ManuallyDrop<Arc<RwLock<T>>>,
+-    }
++    // Pointer to the value protected by the lock. Invariant in `T`.
++    pub(super) lock: ManuallyDrop<Arc<RwLock<T>>>,
++}
+ 
+-    impl<T: ?Sized> PinnedDrop for UpgradeArcInner<T> {
+-        fn drop(this: Pin<&mut Self>) {
+-            let this = this.project();
+-            let is_ready = this.raw.is_ready();
++struct UpgradeArcInnerProj<'__pin, T: ?Sized> {
++    raw: Pin<&'__pin mut ManuallyDrop<RawUpgrade<'static>>>,
++    lock: &'__pin mut ManuallyDrop<Arc<RwLock<T>>>,
++}
+ 
+-            // SAFETY: The drop impl for raw assumes that it is pinned.
+-            unsafe {
+-                ManuallyDrop::drop(this.raw.get_unchecked_mut());
++impl<T: ?Sized> UpgradeArcInner<T> {
++    fn project<'__pin>(self: Pin<&'__pin mut Self>) -> UpgradeArcInnerProj<'__pin, T> {
++        // SAFETY: `raw` stays pinned; it is dropped only via
++        // `ManuallyDrop::drop` in `Drop`.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            UpgradeArcInnerProj {
++                raw: Pin::new_unchecked(&mut this.raw),
++                lock: &mut this.lock,
+             }
++        }
++    }
++}
+ 
+-            if !is_ready {
+-                // SAFETY: we drop the `Arc` (decrementing the reference count)
+-                // only if this future was cancelled before returning an
+-                // upgraded lock.
+-                unsafe {
+-                    ManuallyDrop::drop(this.lock);
+-                };
+-            }
++impl<T: ?Sized> Drop for UpgradeArcInner<T> {
++    fn drop(&mut self) {
++        let this = unsafe { Pin::new_unchecked(self) }.project();
++        let is_ready = this.raw.is_ready();
++
++        // SAFETY: The drop impl for raw assumes that it is pinned.
++        // This is the former `PinnedDrop` body. `Drop::drop` runs once.
++        unsafe {
++            ManuallyDrop::drop(this.raw.get_unchecked_mut());
++        }
++
++        if !is_ready {
++            // SAFETY: we drop the `Arc` (decrementing the reference count)
++            // only if this future was cancelled before returning an
++            // upgraded lock.
++            unsafe {
++                ManuallyDrop::drop(this.lock);
++            };
+         }
+     }
+ }
+@@ -474,8 +492,10 @@ impl<T: ?Sized> EventListenerFuture for UpgradeArcInner<T> {
+         let this = self.project();
+         unsafe {
+             // SAFETY: Practically, this is a pin projection.
+-            ready!(Pin::new_unchecked(&mut **this.raw.get_unchecked_mut())
+-                .poll_with_strategy(strategy, cx));
++            ready!(
++                Pin::new_unchecked(&mut **this.raw.get_unchecked_mut())
++                    .poll_with_strategy(strategy, cx)
++            );
+         }
+ 
+         Poll::Ready(RwLockWriteGuardArc {
+diff --git a/src/rwlock/raw.rs b/src/rwlock/raw.rs
+--- a/src/rwlock/raw.rs
++++ b/src/rwlock/raw.rs
+@@ -9,15 +9,15 @@
+ use core::marker::PhantomPinned;
+ use core::mem::forget;
+ use core::pin::Pin;
+-use core::task::{ready, Poll};
++use core::task::{Poll, ready};
+ 
+ use crate::sync::atomic::{AtomicUsize, Ordering};
+ 
+ use event_listener::{Event, EventListener};
+ use event_listener_strategy::{EventListenerFuture, Strategy};
+ 
+-use crate::futures::Lock;
+ use crate::Mutex;
++use crate::futures::Lock;
+ 
+ const WRITER_BIT: usize = 1;
+ const ONE_READER: usize = 2;
+@@ -399,30 +399,48 @@ impl EventListenerFuture for RawUpgradableRead<'_> {
+     }
+ }
+ 
+-pin_project_lite::pin_project! {
+-    /// The future returned by [`RawRwLock::write`].
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++/// The future returned by [`RawRwLock::write`].
++pub(super) struct RawWrite<'a> {
++    // The lock that is being acquired.
++    pub(super) lock: &'a RawRwLock,
+ 
+-    pub(super) struct RawWrite<'a> {
+-        // The lock that is being acquired.
+-        pub(super) lock: &'a RawRwLock,
++    // Our listener for the "no readers" event.
++    no_readers: Option<EventListener>,
++
++    // Current state of this future.
++    state: WriteState<'a>,
++}
+ 
+-        // Our listener for the "no readers" event.
+-        no_readers: Option<EventListener>,
++struct RawWriteProj<'__pin, 'a> {
++    lock: &'__pin mut &'a RawRwLock,
++    no_readers: &'__pin mut Option<EventListener>,
++    state: Pin<&'__pin mut WriteState<'a>>,
++}
+ 
+-        // Current state of this future.
+-        #[pin]
+-        state: WriteState<'a>,
++impl<'a> RawWrite<'a> {
++    fn project<'__pin>(self: Pin<&'__pin mut Self>) -> RawWriteProj<'__pin, 'a> {
++        // SAFETY: `state` stays pinned; it is observed only via `Drop`.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            RawWriteProj {
++                lock: &mut this.lock,
++                no_readers: &mut this.no_readers,
++                state: Pin::new_unchecked(&mut this.state),
++            }
++        }
+     }
++}
+ 
+-    impl PinnedDrop for RawWrite<'_> {
+-        fn drop(this: Pin<&mut Self>) {
+-            let this = this.project();
++impl Drop for RawWrite<'_> {
++    fn drop(&mut self) {
++        let this = unsafe { Pin::new_unchecked(self) }.project();
+ 
+-            if matches!(this.state.project(), WriteStateProj::WaitingReaders) {
+-                // Safety: we hold a write lock, more or less.
+-                unsafe {
+-                    this.lock.write_unlock();
+-                }
++        if matches!(this.state.project(), WriteStateProj::WaitingReaders) {
++            // Safety: we hold a write lock, more or less.
++            unsafe {
++                this.lock.write_unlock();
+             }
+         }
+     }
+@@ -503,29 +521,46 @@ impl EventListenerFuture for RawWrite<'_> {
+     }
+ }
+ 
+-pin_project_lite::pin_project! {
+-    /// The future returned by [`RawRwLock::upgrade`].
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++/// The future returned by [`RawRwLock::upgrade`].
++pub(super) struct RawUpgrade<'a> {
++    lock: Option<&'a RawRwLock>,
+ 
+-    pub(super) struct RawUpgrade<'a> {
+-        lock: Option<&'a RawRwLock>,
++    // The event listener we are waiting on.
++    listener: Option<EventListener>,
+ 
+-        // The event listener we are waiting on.
+-        listener: Option<EventListener>,
++    // Keeping this future `!Unpin` enables future optimizations.
++    _pin: PhantomPinned,
++}
+ 
+-        // Keeping this future `!Unpin` enables future optimizations.
+-        #[pin]
+-        _pin: PhantomPinned
++struct RawUpgradeProj<'__pin, 'a> {
++    lock: &'__pin mut Option<&'a RawRwLock>,
++    listener: &'__pin mut Option<EventListener>,
++}
++
++impl<'a> RawUpgrade<'a> {
++    fn project<'__pin>(self: Pin<&'__pin mut Self>) -> RawUpgradeProj<'__pin, 'a> {
++        // SAFETY: `_pin` stays pinned; `lock` is taken only via `Drop` or
++        // `poll_with_strategy` after completion.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            RawUpgradeProj {
++                lock: &mut this.lock,
++                listener: &mut this.listener,
++            }
++        }
+     }
++}
+ 
+-    impl PinnedDrop for RawUpgrade<'_> {
+-        fn drop(this: Pin<&mut Self>) {
+-            let this = this.project();
+-            if let Some(lock) = this.lock {
+-                // SAFETY: we are dropping the future that would give us a write lock,
+-                // so we don't need said lock anymore.
+-                unsafe {
+-                    lock.write_unlock();
+-                }
++impl Drop for RawUpgrade<'_> {
++    fn drop(&mut self) {
++        let this = unsafe { Pin::new_unchecked(self) }.project();
++        if let Some(lock) = this.lock {
++            // SAFETY: we are dropping the future that would give us a write lock,
++            // so we don't need said lock anymore.
++            unsafe {
++                lock.write_unlock();
+             }
+         }
+     }

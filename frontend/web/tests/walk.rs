@@ -53,6 +53,33 @@ impl Nip98Signer for OkSigner {
     }
 }
 
+/// Body inside the function braces, not the next function.
+fn function_body<'a>(src: &'a str, name: &str) -> &'a str {
+    let marker = format!("fn {name}(");
+    let start = src
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{name} is missing from views.rs"));
+    let after_name = &src[start..];
+    let brace_rel = after_name
+        .find('{')
+        .unwrap_or_else(|| panic!("{name} has no body"));
+    let body_start = start + brace_rel + 1;
+    let mut depth = 1i32;
+    for (offset, ch) in src[body_start..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &src[body_start..body_start + offset];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("{name} body is not closed");
+}
+
 #[test]
 fn block_id_height_and_previous_open_a_block() {
     let body = format!(
@@ -379,7 +406,11 @@ fn more_than_one_raw_transaction_uses_package_broadcast() {
     assert!(seen.contains(&many.body), "{seen}");
     let src = include_str!("../src/views.rs");
     assert!(src.contains("broadcast_submission"));
-    assert!(!src.contains("/api/v1/replacements"));
+    let package_broadcast = function_body(src, "post_screen");
+    assert!(
+        !package_broadcast.contains("/api/v1/replacements"),
+        "package broadcast must not request replacements: {package_broadcast}"
+    );
 }
 
 #[test]

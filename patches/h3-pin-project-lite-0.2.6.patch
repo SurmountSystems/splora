@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Unlicense
+#
+# h3 0.0.8 (hyperium/h3 tag h3-quinn-v0.0.10) requires pin-project-lite
+# 0.2. That caret can float to yanked 0.2.11-0.2.18 on a later index.
+# Unyanked 3-day lines are 0.1.12, 0.2.5, and 0.2.6. This one-line
+# change pins the requirement to 0.2.6. It does not copy h3 src into
+# this product tree. Apply with `just prepare-h3-pin-project-lite`.
+#
+# Accessed: 2026-12-05
+# https://github.com/hyperium/h3/blob/h3-quinn-v0.0.10/h3/Cargo.toml
+diff --git a/h3/Cargo.toml b/h3/Cargo.toml
+index 6684e7e..aae7e66 100644
+--- a/h3/Cargo.toml
++++ b/h3/Cargo.toml
+@@ -28,7 +28,7 @@ bytes = "1"
+ futures-util = { version = "0.3", default-features = false, features = ["io"] }
+ http = "1"
+ tokio = { version = "1", features = ["sync"] }
+-pin-project-lite = { version = "0.2", default-features = false }
++pin-project-lite = { version = "0.2.6", default-features = false }
+ tracing = {version = "0.1.40", optional = true}
+ fastrand = "2.0.1"
+ 

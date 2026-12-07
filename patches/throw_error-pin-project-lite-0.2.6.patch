@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Unlicense
+#
+# throw_error 0.3.1 (leptos-rs/leptos tag v0.8.23, crate path any_error)
+# publishes pin-project-lite workspace 0.2, and the crates.io package
+# requires pin-project-lite ^0.2.16. That caret is yanked on Menhera
+# 3-day (0.2.16 through 0.2.18 yanked, 0.2.19 absent). Unyanked 3-day
+# lines are 0.1.12, 0.2.5, and 0.2.6. This one-line change sets the
+# requirement to 0.2.6. It does not copy throw_error src into this
+# product tree. Official git clone lives at
+# /home/hunter/.cache/splora-patches/throw_error-0.3.1
+#
+# Accessed: 2026-12-05
+# https://github.com/leptos-rs/leptos/blob/v0.8.23/any_error/Cargo.toml
+diff --git a/any_error/Cargo.toml b/any_error/Cargo.toml
+index f136713..2fa024e 100644
+--- a/any_error/Cargo.toml
++++ b/any_error/Cargo.toml
+@@ -10,7 +10,7 @@ rust-version.workspace = true
+ edition.workspace = true
+ 
+ [dependencies]
+-pin-project-lite = { workspace = true, default-features = true }
++pin-project-lite = "0.2.6"
+ 
+ [dev-dependencies]
+ anyhow.workspace = true

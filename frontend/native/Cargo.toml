@@ -9,15 +9,24 @@ license = "MIT"
 [dependencies]
 splora-api = { path = "../splora-api" }
 splora-frontend-shared = { path = "../shared" }
-nostr = { version = "=0.45.5", default-features = false, features = ["std", "os-rng", "nip98"] }
+# 0.45.5 through 0.45.7 are yanked on Menhera 3d. 0.45.8 and 0.45.9 are unyanked.
+# Exact 0.45.9 so cargo update --aggressive cannot float to a 1d-only line.
+nostr = { version = "=0.45.9", default-features = false, features = ["std", "os-rng", "nip98"] }
+# Shared still exact-pins gpui-pre =0.3.5. Native must match that Style type.
+# Menhera also lists gpui-pre 0.3.15, and that line still depends on chrono.
 gpui = { package = "gpui-pre", version = "=0.3.5", default-features = false, features = ["x11"] }
 anyhow = "1"
 gpui-pre-platform = { version = "=0.3.5", features = ["wayland", "x11"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-ureq = { version = "=2.12.1", default-features = false, features = ["tls"] }
-dirs = "=4.0.0"
-url = "=2.5.8"
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+dirs = "7"
+# 2.5.8 is inside RUSTSEC-2026-0592. Menhera 3-day index now lists 2.5.9.
+url = "2.5.9"
+# Caret so extra-disk crates.io can unify with leptos 0.8.23 and h3
+# (0.2.17 or 0.2.18). Menhera 3d still yanks 0.2.11-0.2.18. Laptop
+# .cargo/config.toml keeps menhera. Extra-disk omits that file.
+pin-project-lite = "^0.2.6"
 
 [dev-dependencies]
 # Indexer library name is `electrs`. Package name is `splora`.

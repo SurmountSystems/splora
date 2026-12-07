@@ -1,10 +1,9 @@
-extern crate error_chain;
 #[macro_use]
 extern crate log;
 
 extern crate electrs;
 
-use error_chain::ChainedError;
+use electrs::errors::ChainedError;
 use serde_json::json;
 use std::process;
 use std::sync::{Arc, RwLock};

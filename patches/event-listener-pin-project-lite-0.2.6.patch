@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Unlicense
+#
+# event-listener 5.4.2 (smol-rs/event-listener tag v5.4.2) requires
+# pin-project-lite 0.2.12. That caret is yanked on Menhera 3-day.
+# One-line req rewrite only. Apply with
+# `just prepare-event-listener-pin-project-lite`.
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/event-listener/blob/v5.4.2/Cargo.toml
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -28,7 +28,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+ 
+ [dependencies]
+ critical-section = { version = "1.2.0", default-features = false, optional = true }
+-pin-project-lite = "0.2.12"
++pin-project-lite = "0.2.6"
+ portable-atomic-util = { version = "0.2.0", default-features = false, optional = true, features = ["alloc"] }
+ 
+ [target.'cfg(not(target_family = "wasm"))'.dependencies]

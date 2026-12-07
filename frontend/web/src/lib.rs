@@ -66,6 +66,7 @@ mod official_nodes_status_url;
 mod paths;
 mod pause_icon_updates;
 mod pools_screen;
+mod pqb;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod regular_tx_unblinding;

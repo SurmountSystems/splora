@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: Unlicense
+#
+# tracing 0.1.40 uses pin_project! { impl PinnedDrop ... } which
+# pin-project-lite 0.2.6 does not parse (PinnedDrop landed in 0.2.9).
+# 0.2.6 also forbids Drop on pin_project! types. This replaces that
+# PinnedDrop block with a manual pin projection and a Drop that still
+# enters the Span while dropping the inner future. It does not copy
+# tracing src into this product tree. Apply with
+# `just prepare-tracing-pin-project-lite` after the requirement patch.
+#
+# Accessed: 2026-12-05
+# https://github.com/tokio-rs/tracing/blob/tracing-0.1.40/tracing/src/instrument.rs
+diff --git a/tracing/src/instrument.rs b/tracing/src/instrument.rs
+index 87c7401..146723a 100644
+--- a/tracing/src/instrument.rs
++++ b/tracing/src/instrument.rs
+@@ -251,42 +251,73 @@ pin_project! {
+     }
+ }
+ 
+-pin_project! {
+-    /// A [`Future`] that has been instrumented with a `tracing` [`Span`].
+-    ///
+-    /// This type is returned by the [`Instrument`] extension trait. See that
+-    /// trait's documentation for details.
+-    ///
+-    /// [`Future`]: std::future::Future
+-    /// [`Span`]: crate::Span
+-    #[project = InstrumentedProj]
+-    #[project_ref = InstrumentedProjRef]
+-    #[derive(Debug, Clone)]
+-    #[must_use = "futures do nothing unless you `.await` or poll them"]
+-    pub struct Instrumented<T> {
+-        // `ManuallyDrop` is used here to to enter instrument `Drop` by entering
+-        // `Span` and executing `ManuallyDrop::drop`.
+-        #[pin]
+-        inner: ManuallyDrop<T>,
+-        span: Span,
++/// A [`Future`] that has been instrumented with a `tracing` [`Span`].
++///
++/// This type is returned by the [`Instrument`] extension trait. See that
++/// trait's documentation for details.
++///
++/// [`Future`]: std::future::Future
++/// [`Span`]: crate::Span
++///
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++#[derive(Debug, Clone)]
++#[must_use = "futures do nothing unless you `.await` or poll them"]
++pub struct Instrumented<T> {
++    // `ManuallyDrop` is used here to to enter instrument `Drop` by entering
++    // `Span` and executing `ManuallyDrop::drop`.
++    inner: ManuallyDrop<T>,
++    span: Span,
++}
++
++struct InstrumentedProj<'a, T> {
++    inner: Pin<&'a mut ManuallyDrop<T>>,
++    span: &'a mut Span,
++}
++
++struct InstrumentedProjRef<'a, T> {
++    inner: Pin<&'a ManuallyDrop<T>>,
++    span: &'a Span,
++}
++
++impl<T> Instrumented<T> {
++    fn project(self: Pin<&mut Self>) -> InstrumentedProj<'_, T> {
++        // SAFETY: `inner` stays pinned; it is dropped only via
++        // `ManuallyDrop::drop` in `Drop`.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            InstrumentedProj {
++                inner: Pin::new_unchecked(&mut this.inner),
++                span: &mut this.span,
++            }
++        }
+     }
+ 
+-    impl<T> PinnedDrop for Instrumented<T> {
+-        fn drop(this: Pin<&mut Self>) {
+-            let this = this.project();
+-            let _enter = this.span.enter();
+-            // SAFETY: 1. `Pin::get_unchecked_mut()` is safe, because this isn't
+-            //             different from wrapping `T` in `Option` and calling
+-            //             `Pin::set(&mut this.inner, None)`, except avoiding
+-            //             additional memory overhead.
+-            //         2. `ManuallyDrop::drop()` is safe, because
+-            //            `PinnedDrop::drop()` is guaranteed to be called only
+-            //            once.
+-            unsafe { ManuallyDrop::drop(this.inner.get_unchecked_mut()) }
++    fn project_ref(self: Pin<&Self>) -> InstrumentedProjRef<'_, T> {
++        // SAFETY: `inner` stays pinned; it is dropped only via
++        // `ManuallyDrop::drop` in `Drop`.
++        unsafe {
++            let this = self.get_ref();
++            InstrumentedProjRef {
++                inner: Pin::new_unchecked(&this.inner),
++                span: &this.span,
++            }
+         }
+     }
+ }
+ 
++impl<T> Drop for Instrumented<T> {
++    fn drop(&mut self) {
++        let _enter = self.span.enter();
++        // SAFETY: 1. This is the same drop as the former `PinnedDrop` body:
++        //             wrapping `T` in `Option` and calling `take` would also
++        //             yield `&mut T`, without the extra memory overhead.
++        //         2. `ManuallyDrop::drop()` is safe, because `Drop::drop`
++        //            is guaranteed to be called only once.
++        unsafe { ManuallyDrop::drop(&mut self.inner) }
++    }
++}
++
+ impl<'a, T> InstrumentedProj<'a, T> {
+     /// Get a mutable reference to the [`Span`] a pinned mutable reference to
+     /// the wrapped type.

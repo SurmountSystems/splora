@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Unlicense
+#
+# h3-quinn 0.0.10 (hyperium/h3 tag h3-quinn-v0.0.10) requires
+# tokio-util 0.7.9. That caret pulls tokio-util 0.7.20 on Menhera
+# 3-day, which requires pin-project-lite 0.2.11 (yanked; 0.2.19
+# absent). tokio-util 0.7.8 uses pin-project-lite 0.2.0 (unyanked
+# 0.2.6). This one-line change keeps HTTP/3 and pin-project-lite
+# 0.2.6. It does not copy h3-quinn src into this product tree.
+# Apply with `just prepare-h3-pin-project-lite`.
+#
+# Accessed: 2026-12-05
+# https://github.com/hyperium/h3/blob/h3-quinn-v0.0.10/h3-quinn/Cargo.toml
+diff --git a/h3-quinn/Cargo.toml b/h3-quinn/Cargo.toml
+index f39a90d..7ee6e24 100644
+--- a/h3-quinn/Cargo.toml
++++ b/h3-quinn/Cargo.toml
+@@ -18,7 +18,7 @@ bytes = "1"
+ quinn = { version = "0.11.7", default-features = false, features = [
+     "futures-io",
+ ] }
+-tokio-util = { version = "0.7.9" }
++tokio-util = { version = "0.7.8" }
+ futures = { version = "0.3.28" }
+ tokio = { version = "1", features = ["io-util"], default-features = false }
+ h3-datagram = {version = "0.0.2", path = "../h3-datagram", optional = true }

@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Unlicense
+#
+# event-listener 5.4.2 uses pin_project! { impl PinnedDrop ... } which
+# pin-project-lite 0.2.6 does not parse (PinnedDrop landed in 0.2.9).
+# 0.2.6 also forbids Drop on pin_project! types. This replaces that
+# PinnedDrop block with a manual pin projection and a Drop that still
+# unlinks the listener. #[project(!Unpin)] is not in 0.2.6 either; InnerListener
+# stays !Unpin because sys::Listener has PhantomPinned, and StackSlot
+# stays !Unpin through its #[pin] InnerListener field. It does not copy
+# event-listener src into this product tree. Apply with
+# `just prepare-event-listener-pin-project-lite` after the requirement patch.
+#
+# Accessed: 2026-12-05
+# https://github.com/smol-rs/event-listener/blob/v5.4.2/src/lib.rs
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1050,36 +1050,56 @@ macro_rules! listener {
+     };
+ }
+ 
+-pin_project_lite::pin_project! {
+-    #[project(!Unpin)]
+-    #[project = ListenerProject]
+-    struct InnerListener<T, B: Borrow<Inner<T>>>
+-    where
+-        B: Unpin,
+-    {
+-        // The reference to the original event.
+-        event: B,
+-
+-        // The inner state of the listener.
+-        //
+-        // This is only ever `None` during initialization. After `listen()` has completed, this
+-        // should be `Some`.
+-        #[pin]
+-        listener: Option<sys::Listener<T>>,
+-    }
+-
+-    impl<T, B: Borrow<Inner<T>>> PinnedDrop for InnerListener<T, B>
+-    where
+-        B: Unpin,
+-    {
+-        fn drop(mut this: Pin<&mut Self>) {
+-            // If we're being dropped, we need to remove ourself from the list.
+-            let this = this.project();
+-            (*this.event).borrow().remove(this.listener, true);
++/// pin-project-lite 0.2.6 has no `PinnedDrop` and forbids `Drop` on
++/// `pin_project!` types, so projection is manual.
++struct InnerListener<T, B: Borrow<Inner<T>>>
++where
++    B: Unpin,
++{
++    // The reference to the original event.
++    event: B,
++
++    // The inner state of the listener.
++    //
++    // This is only ever `None` during initialization. After `listen()` has completed, this
++    // should be `Some`.
++    listener: Option<sys::Listener<T>>,
++}
++
++struct ListenerProject<'__pin, T, B: Borrow<Inner<T>>>
++where
++    B: Unpin,
++{
++    event: &'__pin mut B,
++    listener: Pin<&'__pin mut Option<sys::Listener<T>>>,
++}
++
++impl<T, B: Borrow<Inner<T>> + Unpin> InnerListener<T, B> {
++    fn project<'__pin>(self: Pin<&'__pin mut Self>) -> ListenerProject<'__pin, T, B> {
++        // SAFETY: `listener` stays pinned; it is unlinked only via `Drop`.
++        unsafe {
++            let this = self.get_unchecked_mut();
++            ListenerProject {
++                event: &mut this.event,
++                listener: Pin::new_unchecked(&mut this.listener),
++            }
+         }
+     }
+ }
+ 
++impl<T, B: Borrow<Inner<T>>> Drop for InnerListener<T, B>
++where
++    B: Unpin,
++{
++    fn drop(&mut self) {
++        // If we're being dropped, we need to remove ourself from the list.
++        // SAFETY: this is the former `PinnedDrop` body. `Drop::drop` runs
++        // once, and `listener` is not moved.
++        let this = unsafe { Pin::new_unchecked(self) }.project();
++        (*this.event).borrow().remove(this.listener, true);
++    }
++}
++
+ unsafe impl<T: Send, B: Borrow<Inner<T>> + Unpin + Send> Send for InnerListener<T, B> {}
+ unsafe impl<T: Send, B: Borrow<Inner<T>> + Unpin + Sync> Sync for InnerListener<T, B> {}
+ 
+@@ -1480,9 +1500,8 @@ pub mod __private {
+     pin_project_lite::pin_project! {
+         /// Space on the stack where a stack-based listener can be allocated.
+         #[doc(hidden)]
+-        #[project(!Unpin)]
+         pub struct StackSlot<'ev, T> {
+             #[pin]
+             listener: InnerListener<T, &'ev Inner<T>>
+         }
+     }

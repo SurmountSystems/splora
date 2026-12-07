@@ -62,7 +62,12 @@ pub mod reward_stats;
 mod rows;
 mod screen_text;
 mod show_invalid_error_unblinded_tx;
+mod style_catalog_fill;
+pub mod style_proof;
+pub mod style_rule;
+pub mod style_scan;
 mod suite;
+include!(concat!(env!("OUT_DIR"), "/style_catalog_mods.rs"));
 mod theme_option_label;
 mod theme_preference_storage;
 mod timezone_option_label;
@@ -70,6 +75,7 @@ mod transaction_list_over_time;
 mod unavailable;
 mod unblinded_tx;
 mod unblinding;
+mod unix_time;
 pub mod wire;
 
 pub use address_parts::{AddressParts, PoisonAlert, address_parts, poison_alerts};
@@ -257,6 +263,7 @@ pub use unblinded_tx::{
     unblinded_tx_preview,
 };
 pub use unblinding::unblinding_error_for_regular_tx;
+pub use unix_time::unix_rfc3339;
 pub use wire::{
     BlockStatus, Issuance, MerkleProof, Outspend, PackageResult, PackageTx, PackageTxFees, Pegout,
     TxSummary,

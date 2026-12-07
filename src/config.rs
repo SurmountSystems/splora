@@ -1,3 +1,4 @@
+use crate::stderr_log;
 use clap::{Arg, ArgAction, Command};
 use dirs::home_dir;
 use std::fs;
@@ -5,7 +6,6 @@ use std::net::SocketAddr;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use stderrlog;
 
 use crate::chain::Network;
 use crate::daemon::CookieGetter;
@@ -33,7 +33,7 @@ lazy_static! {
 #[derive(Debug, Clone)]
 pub struct Config {
     // See below for the documentation of each field:
-    pub log: stderrlog::StdErrLog,
+    pub log: stderr_log::StdErrLog,
     pub network_type: Network,
     pub magic: Option<u32>,
     pub db_path: PathBuf,
@@ -613,12 +613,12 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
         #[cfg(not(feature = "electrum-discovery"))]
         let electrum_public_hosts: Option<crate::electrum::ServerHosts> = None;
 
-        let mut log = stderrlog::new();
+        let mut log = stderr_log::new();
         log.verbosity(m.get_count("verbosity") as usize);
         log.timestamp(if m.get_flag("timestamp") {
-            stderrlog::Timestamp::Millisecond
+            stderr_log::Timestamp::Millisecond
         } else {
-            stderrlog::Timestamp::Off
+            stderr_log::Timestamp::Off
         });
         log.init().expect("logging initialization failed");
         let config = Config {
@@ -870,17 +870,17 @@ mod tests {
         assert!(src.contains("!(lib.hasInfix \"--bind\" queueStart)"));
     }
 
-    /// Named contract: rustc 1.100.0, edition 2024. System RocksDB is on
+    /// Named contract: rustc 1.100.1, edition 2024. System RocksDB is on
     /// (`useSystemRocksdb = true`). ELF NEEDED librocksdb. Not the bundled
     /// rocksdb stub. Not mold in `.comment`. CLI cache stays 24.
     #[test]
-    fn packaging_pins_rust_198_edition_2024_and_system_rocksdb() {
+    fn packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb() {
         let toolchain = include_str!("../rust-toolchain");
         let cargo = include_str!("../Cargo.toml");
         let flake = include_str!("../flake.nix");
         assert!(
-            toolchain.trim() == "1.100.0",
-            "rust-toolchain must pin 1.100.0, got {:?}",
+            toolchain.trim() == "1.100.1",
+            "rust-toolchain must pin 1.100.1, got {:?}",
             toolchain
         );
         assert!(
@@ -888,12 +888,12 @@ mod tests {
             "Cargo.toml must set edition 2024"
         );
         assert!(
-            cargo.contains("rust-version = \"1.100\""),
-            "Cargo.toml must set rust-version 1.100"
+            cargo.contains("rust-version = \"1.100.1\""),
+            "Cargo.toml must set rust-version 1.100.1"
         );
         assert!(
-            flake.contains("rust-bin.stable.\"1.100.0\""),
-            "flake.nix must use rust-overlay stable 1.100.0"
+            flake.contains("rust-bin.stable.\"1.100.1\""),
+            "flake.nix must use rust-overlay stable 1.100.1"
         );
         assert!(
             flake.contains("useSystemRocksdb = true"),

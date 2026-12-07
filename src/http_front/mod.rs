@@ -400,12 +400,10 @@ async fn handle_h3_resolved(
     for (k, v) in resp.headers().iter() {
         builder = builder.header(k.as_str(), v.as_bytes());
     }
-    let out = resp
-        .into_body()
-        .collect()
-        .await
-        .map_err(|e| e.to_string())?
-        .to_bytes();
+    let out = match resp.into_body().collect().await {
+        Ok(c) => c.to_bytes(),
+        Err(_) => return Err("body collect failed".into()),
+    };
     let h3_resp = builder.body(()).map_err(|e| e.to_string())?;
     stream
         .send_response(h3_resp)

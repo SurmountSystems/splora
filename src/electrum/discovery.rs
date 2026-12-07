@@ -12,6 +12,8 @@ use electrum_client::ElectrumApi;
 
 use crate::chain::Network;
 use crate::electrum::{Client, Hostname, Port, ProtocolVersion, ServerFeatures};
+use crate::errors::bail;
+use crate::errors::ensure;
 use crate::errors::{Result, ResultExt};
 use crate::util::spawn_thread;
 
@@ -532,7 +534,7 @@ mod tests {
     #[test]
     #[ignore = "This test requires external connection to server that no longer exists"]
     fn test() -> Result<()> {
-        stderrlog::new().verbosity(4).init().unwrap();
+        crate::stderr_log::new().verbosity(4).init().unwrap();
 
         #[cfg(feature = "liquid")]
         let testnet = Network::LiquidTestnet;

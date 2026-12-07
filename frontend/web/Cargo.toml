@@ -17,11 +17,15 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 splora-api = { path = "../splora-api" }
 splora-frontend-shared = { path = "../shared" }
-leptos = { version = "=0.8.20", default-features = false, features = ["csr"] }
-leptos_meta = { version = "=0.8.6", default-features = false }
-leptos_router = { version = "=0.8.15", default-features = false }
+leptos = { version = "=0.8.23", default-features = false, features = ["csr"] }
+leptos_meta = { version = "=0.8.7", default-features = false }
+leptos_router = { version = "=0.8.17", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11.1"
+# Extra-disk is crates.io. Caret so 0.2.17 or 0.2.18 can unify with leptos 0.8.23.
+# Menhera 3d still yanks 0.2.11-0.2.18; laptop cargo keeps .cargo/config.toml replace-with.
+pin-project-lite = "^0.2.6"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
@@ -32,4 +36,12 @@ web-sys = { version = "0.3", features = ["Headers", "Location", "Request", "Requ
 [dev-dependencies]
 # Indexer library name is `electrs`. Package name is `splora`.
 splora = { path = "../.." }
-nostr = { version = "=0.45.5", default-features = false, features = ["std", "os-rng", "nip98"] }
+# 0.45.5 through 0.45.7 are yanked. Menhera 3-day index lists 0.45.8
+# and 0.45.9 unyanked. Root requires nostr 0.45.9 via the splora path
+# dep. os-rng is required for Keys::generate.
+nostr = { version = "=0.45.9", default-features = false, features = ["std", "os-rng", "nip98"] }
+
+# Extra-disk cannot fetch laptop git clones under ~/.cache/splora-patches.
+# This workspace has no crates-io patch table. crates.io tracing, throw_error,
+# async-channel, async-lock, event-listener, event-listener-strategy, gpui-pre,
+# h3, h3-quinn, and hyperlocal unify with the pin-project-lite caret above.
