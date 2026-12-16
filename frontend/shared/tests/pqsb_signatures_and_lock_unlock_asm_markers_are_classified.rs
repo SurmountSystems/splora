@@ -43,21 +43,22 @@ fn pubkey_asm(fill: char) -> String {
 fn pqsb_public_scalars_scriptsig_asm() -> String {
     let t = pushbytes_asm(&short_nonce_der());
     let opening = format!("OP_PUSHBYTES_20 {}", "aa".repeat(20));
-    let mut items = Vec::new();
-    // Component 2 then 1: T, A, B, dummy, dummy, two openings, two indices
-    items.push(t.clone());
-    items.push(pubkey_asm('a'));
-    items.push(pubkey_asm('b'));
-    items.push(pubkey_asm('c'));
-    items.push(pubkey_asm('d'));
-    items.push(opening.clone());
-    items.push(opening);
-    items.push("OP_0".to_string());
-    items.push("OP_PUSHNUM_1".to_string());
-    // Component 0: T, A, B
-    items.push(t);
-    items.push(pubkey_asm('e'));
-    items.push(pubkey_asm('f'));
+    // Component 2 then 1: T, A, B, dummy, dummy, two openings, two indices.
+    // Component 0: T, A, B.
+    let items = vec![
+        t.clone(),
+        pubkey_asm('a'),
+        pubkey_asm('b'),
+        pubkey_asm('c'),
+        pubkey_asm('d'),
+        opening.clone(),
+        opening,
+        "OP_0".to_string(),
+        "OP_PUSHNUM_1".to_string(),
+        t,
+        pubkey_asm('e'),
+        pubkey_asm('f'),
+    ];
     items.join(" ")
 }
 

@@ -79,10 +79,7 @@ fn position_fixed_is_not_theme_absolute_and_absolute_is_copied() {
     let fixed = catalog_rule(&rules, "api-docs", "#doc-nav-desktop.fixed");
     let painted = paint_rule(fixed);
     assert!(
-        painted
-            .features
-            .iter()
-            .any(|feature| *feature == "position:fixed"),
+        painted.features.contains(&"position:fixed"),
         "features={:?}",
         painted.features
     );
@@ -147,15 +144,12 @@ fn host_box_longhands_are_resting_paint() {
     let focus_visible = catalog_rule(&rules, "address-block-group-header", ":host:focus-visible");
     let painted = paint_rule(focus_visible);
     assert!(
-        painted.features.iter().any(|feature| *feature == ":host"),
+        painted.features.contains(&":host"),
         "features={:?}",
         painted.features
     );
     assert!(
-        painted
-            .features
-            .iter()
-            .any(|feature| *feature == ":focus-visible"),
+        painted.features.contains(&":focus-visible"),
         "features={:?}",
         painted.features
     );
@@ -175,12 +169,12 @@ fn host_box_longhands_are_resting_paint() {
     );
     let painted = paint_rule(media);
     assert!(
-        painted.features.iter().any(|feature| *feature == "@media"),
+        painted.features.contains(&"@media"),
         "features={:?}",
         painted.features
     );
     assert!(
-        painted.features.iter().any(|feature| *feature == ":host"),
+        painted.features.contains(&":host"),
         "features={:?}",
         painted.features
     );
@@ -248,10 +242,7 @@ fn scrollbar_and_focus_are_named_tokens_not_resting_paint() {
     let bar = catalog_rule(&rules, "api-docs", "::-webkit-scrollbar");
     let painted = paint_rule(bar);
     assert!(
-        painted
-            .features
-            .iter()
-            .any(|feature| *feature == "::-webkit-scrollbar"),
+        painted.features.contains(&"::-webkit-scrollbar"),
         "features={:?}",
         painted.features
     );
@@ -274,7 +265,7 @@ fn scrollbar_and_focus_are_named_tokens_not_resting_paint() {
     let focus = catalog_rule(&rules, "styles.scss", ":focus");
     let painted = paint_rule(focus);
     assert!(
-        painted.features.iter().any(|feature| *feature == ":focus"),
+        painted.features.contains(&":focus"),
         "features={:?}",
         painted.features
     );
@@ -455,10 +446,7 @@ fn overflow_x_auto_is_a_named_feature_and_does_not_write_overflow() {
     let painted = paint_rule(strip);
     assert!(!painted.wrote_overflow);
     assert!(
-        painted
-            .features
-            .iter()
-            .any(|feature| *feature == "overflow-x:auto"),
+        painted.features.contains(&"overflow-x:auto"),
         "features={:?}",
         painted.features
     );

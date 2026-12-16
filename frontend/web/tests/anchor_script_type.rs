@@ -93,9 +93,7 @@ fn anchor_output_shows_uppercase_type_once() {
         "the Type cell must be ANCHOR, not the lowercase word anchor: {markup}"
     );
     assert!(
-        !class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "anchor"),
+        !class_span_values(&markup, "output-type").contains(&"anchor"),
         "lowercase anchor leaked as the output type: {markup}"
     );
     assert_absent(&markup, "<span class=\"output-type\">anchor</span>");

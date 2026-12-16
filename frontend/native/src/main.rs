@@ -172,38 +172,27 @@ impl<G: ExplorerGet + ExplorerPost + 'static> Render for Shell<G> {
             self.host.root(),
         );
         let mut data_rows = div().flex().flex_col().gap_1();
-        let mut tx_row_index = 0usize;
         for row in painted_rows(&self.host) {
-            let row_id = tx_row_index;
-            tx_row_index += 1;
             if let Some(txid) = transaction_id_in_row(&row) {
                 let txid = txid.to_string();
-                data_rows = data_rows.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .id(("tx-row", row_id))
-                        .child(row)
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                data_rows =
+                    data_rows.child(div().flex().flex_row().id(row.clone()).child(row).on_click(
+                        cx.listener(move |this, _event, _window, cx| {
                             let result = this.host.open_transaction(&txid);
                             this.note(result);
                             cx.notify();
-                        })),
-                );
+                        }),
+                    ));
             } else {
                 let row_text = row.clone();
-                data_rows = data_rows.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .id(("tx-row", row_id))
-                        .child(row)
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                data_rows =
+                    data_rows.child(div().flex().flex_row().id(row.clone()).child(row).on_click(
+                        cx.listener(move |this, _event, _window, cx| {
                             let result = this.host.open_row(&row_text);
                             this.note(result);
                             cx.notify();
-                        })),
-                );
+                        }),
+                    ));
             }
         }
         let mut column = div()

@@ -69,25 +69,23 @@ fn newest_pqsb_witness_layouts_and_commitment_tables_are_labeled() {
         .expect("grouped SegWit PQSB witness layout");
     let labels: Vec<&str> = unlock.iter().map(|(_, label)| label.as_str()).collect();
     assert!(
-        labels.iter().any(|label| *label == "Ordinary signature"),
+        labels.contains(&"Ordinary signature"),
         "grouped witness must name the ordinary signature: {labels:?}"
     );
     assert!(
-        labels
-            .iter()
-            .any(|label| *label == "Position 2: signature T, key A, opening, key B"),
+        labels.contains(&"Position 2: signature T, key A, opening, key B"),
         "grouped witness must name position signature groups: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "Tags (2 entries)"),
+        labels.contains(&"Tags (2 entries)"),
         "grouped tags must be labeled as a run: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "Indices (2 entries)"),
+        labels.contains(&"Indices (2 entries)"),
         "grouped indices must be labeled as a run: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "PQSB witness script"),
+        labels.contains(&"PQSB witness script"),
         "grouped witness must name the PQSB witness script: {labels:?}"
     );
 }

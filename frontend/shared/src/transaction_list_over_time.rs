@@ -13,7 +13,7 @@ pub fn updates_the_transaction_list_over_time<'a>(
     first: &[&'a str; 6],
     second: &[&'a str; 6],
 ) -> (Vec<&'a str>, Vec<&'a str>) {
-    let after_first: Vec<&'a str> = first.iter().copied().collect();
+    let after_first: Vec<&'a str> = first.to_vec();
     let mut after_second = Vec::with_capacity(first.len() + second.len());
     after_second.extend(second.iter().copied());
     after_second.extend(first.iter().copied());
@@ -81,7 +81,7 @@ impl<'a> TxList<'a> {
 
     fn append(&mut self, txids: &[&'a str]) {
         for id in txids {
-            if self.txids.iter().any(|have| *have == *id) {
+            if self.txids.contains(id) {
                 continue;
             }
             self.txids.push(*id);

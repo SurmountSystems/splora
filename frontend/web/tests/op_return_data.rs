@@ -93,7 +93,6 @@ fn non_op_return_output_omits_the_data_label() {
     assert_absent(&markup, ASM);
 }
 
-#[test]
 /// Whole line `data` from an `op_return` output on no-query `GET /tx/:txid`.
 ///
 /// GPUI `transaction_screen_paints_op_return_data` requires one line equal

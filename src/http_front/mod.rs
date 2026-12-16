@@ -821,9 +821,8 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
         let acceptor = TlsAcceptor::from(server_cfg);
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
-            match acceptor.accept(stream).await {
-                Ok(_) => panic!("TLS 1.2 handshake must not succeed"),
-                Err(_) => {}
+            if acceptor.accept(stream).await.is_ok() {
+                panic!("TLS 1.2 handshake must not succeed");
             }
         });
 

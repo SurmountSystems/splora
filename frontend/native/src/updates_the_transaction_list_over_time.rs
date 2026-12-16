@@ -120,12 +120,10 @@ fn text_and_bounds_probe(
     .inset_0()
 }
 
-fn empty_slots(
-    count: usize,
-) -> (
-    Vec<Rc<RefCell<Option<String>>>>,
-    Vec<Rc<RefCell<Option<Bounds<Pixels>>>>>,
-) {
+type TextSlots = Vec<Rc<RefCell<Option<String>>>>;
+type BoundsSlots = Vec<Rc<RefCell<Option<Bounds<Pixels>>>>>;
+
+fn empty_slots(count: usize) -> (TextSlots, BoundsSlots) {
     let texts = (0..count).map(|_| Rc::new(RefCell::new(None))).collect();
     let bounds = (0..count).map(|_| Rc::new(RefCell::new(None))).collect();
     (texts, bounds)

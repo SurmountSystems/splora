@@ -17,6 +17,7 @@ const REISSUE: &str = "111111111111111111111111111111111111111111111111111111111
 
 const STATS_TABLE: &str = "<table class=\"table table-borderless table-striped\">";
 
+#[allow(clippy::too_many_arguments)]
 fn issued_document(
     precision: Option<u8>,
     domain: Option<&str>,

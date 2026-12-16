@@ -140,7 +140,7 @@ fn confirming_hash_opens_the_block_and_a_lone_height_opens_block_height() {
         "a utxo height with no hash must open /block-height/: {address}"
     );
     assert!(
-        !address.contains(&format!("/block/42")),
+        !address.contains("/block/42"),
         "a lone height must not pretend to be a block hash: {address}"
     );
 }

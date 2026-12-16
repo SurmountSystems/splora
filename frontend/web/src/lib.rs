@@ -430,6 +430,6 @@ fn graphs_empty_child_redirects_to_mempool() {
 
 #[test]
 fn details_open_after_click() {
-    assert_eq!(rows::details_open_after_click(false), true);
-    assert_eq!(rows::details_open_after_click(true), false);
+    assert!(rows::details_open_after_click(false));
+    assert!(!rows::details_open_after_click(true));
 }

@@ -89,10 +89,7 @@ impl Log for StdErrLog {
 /// Local timestamp matching stderrlog's millisecond chrono format.
 pub fn format_millisecond_timestamp(now: &ZonedDateTime) -> String {
     let subsec_ns = now.timestamp().subsec_nanosecond();
-    let millis = u32::try_from(subsec_ns.unsigned_abs())
-        .unwrap_or(0)
-        .min(999_999_999)
-        / 1_000_000;
+    let millis = subsec_ns.unsigned_abs().min(999_999_999) / 1_000_000;
     format!(
         "{}.{:03}{}",
         now.strftime("%Y-%m-%dT%H:%M:%S"),

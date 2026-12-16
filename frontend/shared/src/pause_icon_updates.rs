@@ -18,7 +18,7 @@ pub fn visible_txids_after_pause<'a>(
         visible.push(id);
     }
     for later in later_ids {
-        if visible.iter().any(|id| *id == *later) {
+        if visible.contains(later) {
             // Already one of the paused ids, so it remains.
             continue;
         }

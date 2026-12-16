@@ -101,10 +101,10 @@ fn rule_paint_miss(rule: &StyleRule) -> Option<String> {
         ));
     }
     let painted = paint_rule(rule);
-    if let GpuiOutcome::NotAWidget { feature } = rule.gpui {
-        if let Some(miss) = feature_name_miss(rule, feature, &painted.features) {
-            return Some(miss);
-        }
+    if let GpuiOutcome::NotAWidget { feature } = rule.gpui
+        && let Some(miss) = feature_name_miss(rule, feature, &painted.features)
+    {
+        return Some(miss);
     }
     for (index, &(name, value)) in rule.properties.iter().enumerate() {
         match paint_longhand(name, value) {
@@ -188,6 +188,7 @@ fn later_property_rewrites(rule: &StyleRule, index: usize, name: &str) -> bool {
 /// One longhand painted onto a fresh [`Style`], or a named feature that
 /// does not write that field.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)]
 pub enum LonghandPaint {
     Written(Style),
     Feature(&'static str),
@@ -233,10 +234,12 @@ pub fn paint_rule(rule: &StyleRule) -> RulePaint {
             features,
         };
     }
-    if let GpuiOutcome::NotAWidget { feature } = rule.gpui {
-        if !feature.is_empty() && feature != "pseudo" && !features.contains(&feature) {
-            features.push(feature);
-        }
+    if let GpuiOutcome::NotAWidget { feature } = rule.gpui
+        && !feature.is_empty()
+        && feature != "pseudo"
+        && !features.contains(&feature)
+    {
+        features.push(feature);
     }
     let paint_longhands = match rule.gpui {
         GpuiOutcome::Paint => true,

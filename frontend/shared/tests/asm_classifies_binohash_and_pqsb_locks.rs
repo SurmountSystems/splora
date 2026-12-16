@@ -22,10 +22,7 @@ fn binohash_script() -> String {
 /// OVER CHECKSIGVERIFY CODESEPARATOR CHECKSIGVERIFY CHECKSIGVERIFY, then a
 /// compressed pubkey and CHECKSIG.
 fn pqsb_script() -> String {
-    format!(
-        "785379ad537982013a8878adabadad21{}ac",
-        format!("02{}", "11".repeat(32))
-    )
+    format!("785379ad537982013a8878adabadad2102{}ac", "11".repeat(32))
 }
 
 #[test]

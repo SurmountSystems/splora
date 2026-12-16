@@ -188,12 +188,10 @@ impl Scanner {
             self.paren -= 1;
         } else if ch == '{' {
             self.nests.push(Nest::Brace);
-        } else if ch == '}' {
-            if let Some(nest) = self.nests.pop() {
-                if let Nest::Interp { resume } = nest {
-                    self.quote = resume;
-                }
-            }
+        } else if ch == '}'
+            && let Some(Nest::Interp { resume }) = self.nests.pop()
+        {
+            self.quote = resume;
         }
         self.buf.push(ch);
         self.index += 1;
@@ -956,10 +954,10 @@ fn strip_nth_whitespace(selector: &str) -> String {
     while !rest.is_empty() {
         let mut found: Option<(usize, &str)> = None;
         for name in FUNCTIONS {
-            if let Some(at) = rest.find(name) {
-                if found.is_none_or(|(prev, _)| at < prev) {
-                    found = Some((at, name));
-                }
+            if let Some(at) = rest.find(name)
+                && found.is_none_or(|(prev, _)| at < prev)
+            {
+                found = Some((at, name));
             }
         }
         let Some((at, name)) = found else {

@@ -290,20 +290,18 @@ impl MwckHub {
     }
 
     fn has_block_source(&self) -> bool {
-        if self.query.is_some() {
-            return true;
-        }
         #[cfg(test)]
         {
-            !self
-                .test_blocks
-                .lock()
-                .expect("mwck test_blocks")
-                .is_empty()
+            self.query.is_some()
+                || !self
+                    .test_blocks
+                    .lock()
+                    .expect("mwck test_blocks")
+                    .is_empty()
         }
         #[cfg(not(test))]
         {
-            false
+            self.query.is_some()
         }
     }
 
@@ -397,10 +395,10 @@ impl MwckHub {
             if let Some(b) = map.get(orig) {
                 return b.clone();
             }
-            if let Some(c) = canon {
-                if let Some(b) = map.get(c) {
-                    return b.clone();
-                }
+            if let Some(c) = canon
+                && let Some(b) = map.get(c)
+            {
+                return b.clone();
             }
         }
         let Some(query) = self.query.as_ref() else {
@@ -1153,7 +1151,7 @@ mod tests {
             "vout": [{ "scriptpubkey": sample_spk(), "value": 1000 }],
         });
         let ev = state
-            .on_mempool(&[], &[tx.clone()])
+            .on_mempool(&[], std::slice::from_ref(&tx))
             .expect("removed-only scriptpubkey notify");
         let buckets = &ev["multi-scriptpubkey-transactions"][sample_spk()];
         assert!(
@@ -1187,7 +1185,9 @@ mod tests {
             "vin": [],
             "vout": [{ "scriptpubkey": sample_spk(), "value": 1000 }],
         });
-        let ev = state.on_block(&[tx.clone()]).expect("scriptpubkey block");
+        let ev = state
+            .on_block(std::slice::from_ref(&tx))
+            .expect("scriptpubkey block");
         let confirmed = ev["multi-scriptpubkey-transactions"][sample_spk()]["confirmed"]
             .as_array()
             .expect("confirmed");
@@ -1247,7 +1247,9 @@ mod tests {
                 "scriptpubkey_address": genesis_addr(),
             }]
         });
-        let ev = state.on_mempool(&[tx.clone()], &[]).expect("mempool event");
+        let ev = state
+            .on_mempool(std::slice::from_ref(&tx), &[])
+            .expect("mempool event");
         let buckets = &ev["multi-address-transactions"][genesis_addr()];
         assert_eq!(buckets["mempool"].as_array().unwrap().len(), 1);
         assert!(buckets["confirmed"].as_array().unwrap().is_empty());
@@ -1440,7 +1442,7 @@ mod tests {
         hub.set_client_state(id, state);
         let full = sample_tx_for(genesis_addr());
         let txid = full["txid"].as_str().expect("txid").to_string();
-        hub.notify_mempool(&[full.clone()], &[]);
+        hub.notify_mempool(std::slice::from_ref(&full), &[]);
         let added_ev = out_rx.try_recv().expect("added notify");
         assert_eq!(
             added_ev["multi-address-transactions"][genesis_addr()]["mempool"]

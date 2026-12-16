@@ -480,6 +480,6 @@ fn graphs_empty_child_redirects_to_mempool() {
 
 #[test]
 fn details_open_after_click() {
-    assert_eq!(paint_details_open_after_click(false), true);
-    assert_eq!(paint_details_open_after_click(true), false);
+    assert!(paint_details_open_after_click(false));
+    assert!(!paint_details_open_after_click(true));
 }

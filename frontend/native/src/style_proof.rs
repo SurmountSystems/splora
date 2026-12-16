@@ -111,10 +111,10 @@ pub fn prove_style_rules(rules: &[&StyleRule], upstream: &UpstreamCss) -> ProofR
         };
     }
     let compiler_present = matches!(upstream, UpstreamCss::Compared(_));
-    if let UpstreamCss::NotCompared(message) = upstream {
-        if !message.is_empty() {
-            failures.push(message.clone());
-        }
+    if let UpstreamCss::NotCompared(message) = upstream
+        && !message.is_empty()
+    {
+        failures.push(message.clone());
     }
     let leptos_verdict = stylesheet_css(rules);
     if leptos_verdict.trim().is_empty() {
@@ -766,10 +766,10 @@ fn leptos_matches_compiled(
         return compiled.is_empty() && collapse_ws(selector) == collapse_ws(selector_path);
     }
     let (selector, decls) = split_emitted_rule(emitted);
-    if let Some(selector) = selector {
-        if collapse_ws(&selector) != collapse_ws(selector_path) {
-            return false;
-        }
+    if let Some(selector) = selector
+        && collapse_ws(&selector) != collapse_ws(selector_path)
+    {
+        return false;
     }
     declaration_sets_equal_owned(&decls, compiled)
 }
@@ -1170,6 +1170,7 @@ impl<'src, 'map> CssParser<'src, 'map> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn dispatch_prelude(
     prelude: &str,
     prelude_at: Option<(u32, u32)>,
@@ -1239,6 +1240,7 @@ fn parse_keyframe_samples(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn parse_nested_style(
     parent: &str,
     parent_at: Option<(u32, u32)>,
@@ -1346,15 +1348,14 @@ fn render_outside(outside: &[String], selector: &str) -> String {
 fn push_outside(outside: &[String], prelude: &str) -> Vec<String> {
     let prelude = collapse_ws(prelude.trim());
     let mut next = outside.to_vec();
-    if starts_at(&prelude, "@media") {
-        if let Some(last) = next.last_mut() {
-            if starts_at(last, "@media") {
-                let left = media_condition(last);
-                let right = media_condition(&prelude);
-                *last = format!("@media {left} and {right}");
-                return next;
-            }
-        }
+    if starts_at(&prelude, "@media")
+        && let Some(last) = next.last_mut()
+        && starts_at(last, "@media")
+    {
+        let left = media_condition(last);
+        let right = media_condition(&prelude);
+        *last = format!("@media {left} and {right}");
+        return next;
     }
     next.push(prelude);
     next
@@ -1884,6 +1885,7 @@ fn gpui_field_class(name: &str, normalized: &str, sample: &PainterSample) -> Opt
 
 /// One display, overflow, or cursor longhand on a fresh [`Style`], or a named
 /// feature that does not write that field.
+#[allow(clippy::large_enum_variant)]
 pub enum SpecifiedStyle {
     Written(Style),
     Feature(&'static str),
@@ -2153,8 +2155,10 @@ fn write_display(normalized: &str) -> SpecifiedStyle {
     let Some(display) = display_value(normalized) else {
         return SpecifiedStyle::Feature("unhostable-display");
     };
-    let mut style = Style::default();
-    style.display = display;
+    let style = Style {
+        display,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2264,8 +2268,10 @@ fn write_cursor(normalized: &str) -> SpecifiedStyle {
     let Some(cursor) = cursor_value(cursor_key(normalized)) else {
         return SpecifiedStyle::Feature("unhostable-cursor");
     };
-    let mut style = Style::default();
-    style.mouse_cursor = Some(cursor);
+    let style = Style {
+        mouse_cursor: Some(cursor),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2383,8 +2389,10 @@ fn write_grid_axis(axis: &str, normalized: &str) -> SpecifiedStyle {
         "row" => location.row = start..end,
         _ => return SpecifiedStyle::Feature("unhostable-grid-location"),
     }
-    let mut style = Style::default();
-    style.grid_location = Some(location);
+    let style = Style {
+        grid_location: Some(location),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2422,8 +2430,10 @@ fn write_visibility(normalized: &str) -> SpecifiedStyle {
         "hidden" => gpui::Visibility::Hidden,
         _ => return SpecifiedStyle::Feature("unhostable-visibility"),
     };
-    let mut style = Style::default();
-    style.visibility = visibility;
+    let style = Style {
+        visibility,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2433,8 +2443,10 @@ fn write_position(normalized: &str) -> SpecifiedStyle {
         "absolute" => gpui::Position::Absolute,
         _ => return SpecifiedStyle::Feature("unhostable-position"),
     };
-    let mut style = Style::default();
-    style.position = position;
+    let style = Style {
+        position,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2445,8 +2457,10 @@ fn write_opacity(normalized: &str) -> SpecifiedStyle {
     let Some(number) = parse_f32(normalized) else {
         return SpecifiedStyle::Feature("unhostable-opacity");
     };
-    let mut style = Style::default();
-    style.opacity = Some(number);
+    let style = Style {
+        opacity: Some(number),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2458,8 +2472,10 @@ fn write_flex_direction(normalized: &str) -> SpecifiedStyle {
         "column-reverse" => gpui::FlexDirection::ColumnReverse,
         _ => return SpecifiedStyle::Feature("unhostable-flex-direction"),
     };
-    let mut style = Style::default();
-    style.flex_direction = direction;
+    let style = Style {
+        flex_direction: direction,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2470,8 +2486,10 @@ fn write_flex_wrap(normalized: &str) -> SpecifiedStyle {
         "wrap-reverse" => gpui::FlexWrap::WrapReverse,
         _ => return SpecifiedStyle::Feature("unhostable-flex-wrap"),
     };
-    let mut style = Style::default();
-    style.flex_wrap = wrap;
+    let style = Style {
+        flex_wrap: wrap,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2501,8 +2519,10 @@ fn write_flex_basis(normalized: &str) -> SpecifiedStyle {
     let Some(length) = parse_one_len(normalized, true, true) else {
         return SpecifiedStyle::Feature(unhostable_for("flex-basis", normalized));
     };
-    let mut style = Style::default();
-    style.flex_basis = length;
+    let style = Style {
+        flex_basis: length,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2529,8 +2549,10 @@ fn write_aspect_ratio(normalized: &str) -> SpecifiedStyle {
     if !number.is_finite() {
         return SpecifiedStyle::Feature("unhostable-aspect-ratio");
     }
-    let mut style = Style::default();
-    style.aspect_ratio = Some(number);
+    let style = Style {
+        aspect_ratio: Some(number),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -2639,8 +2661,10 @@ fn write_background(name: &str, normalized: &str) -> SpecifiedStyle {
     let Some(color) = hsla_from_canonical(normalized) else {
         return SpecifiedStyle::Feature(unhostable_for(name, normalized));
     };
-    let mut style = Style::default();
-    style.background = Some(color.into());
+    let style = Style {
+        background: Some(color.into()),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -3078,8 +3102,10 @@ fn write_border_style(normalized: &str) -> SpecifiedStyle {
     if styles.iter().any(|border_style| *border_style != styles[0]) {
         return SpecifiedStyle::Feature("unhostable-border-style");
     }
-    let mut style = Style::default();
-    style.border_style = styles[0];
+    let style = Style {
+        border_style: styles[0],
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -3107,8 +3133,10 @@ fn write_border_color(name: &str, normalized: &str) -> SpecifiedStyle {
     if name != "border-color" && colors.len() != 1 {
         return SpecifiedStyle::Feature("unhostable-border-color");
     }
-    let mut style = Style::default();
-    style.border_color = Some(colors[0]);
+    let style = Style {
+        border_color: Some(colors[0]),
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -3171,8 +3199,10 @@ fn write_box_shadow(normalized: &str) -> SpecifiedStyle {
     if shadows.is_empty() {
         return SpecifiedStyle::Feature("unhostable-box-shadow");
     }
-    let mut style = Style::default();
-    style.box_shadow = shadows;
+    let style = Style {
+        box_shadow: shadows,
+        ..Default::default()
+    };
     SpecifiedStyle::Written(style)
 }
 
@@ -3469,17 +3499,17 @@ fn split_border(normalized: &str) -> Option<BorderParts> {
             style = Some(token);
             continue;
         }
-        if width.is_none() {
-            if let Some(length) = canonical_one_length(&token, false) {
-                width = Some(length);
-                continue;
-            }
+        if width.is_none()
+            && let Some(length) = canonical_one_length(&token, false)
+        {
+            width = Some(length);
+            continue;
         }
-        if color.is_none() {
-            if let Some(hex) = canonical_color(&token) {
-                color = Some(format!("#{hex}"));
-                continue;
-            }
+        if color.is_none()
+            && let Some(hex) = canonical_color(&token)
+        {
+            color = Some(format!("#{hex}"));
+            continue;
         }
         return None;
     }
@@ -3708,11 +3738,7 @@ fn selector_features(selector: &str) -> Vec<&'static str> {
             continue;
         }
         let next = bytes.get(index + 1).copied();
-        let pseudo = match next {
-            Some(b':') => true,
-            Some(b'a'..=b'z' | b'_' | b'-') => true,
-            _ => false,
-        };
+        let pseudo = matches!(next, Some(b':') | Some(b'a'..=b'z' | b'_' | b'-'));
         if !pseudo {
             index += 1;
             continue;
@@ -4070,9 +4096,7 @@ fn canonical_one_length(token: &str, allow_percent: bool) -> Option<String> {
     if !allow_percent {
         return None;
     }
-    let Some(number) = token.strip_suffix('%') else {
-        return None;
-    };
+    let number = token.strip_suffix('%')?;
     if !is_plain_number(number) {
         return None;
     }
@@ -4176,10 +4200,8 @@ fn canonical_color(value: &str) -> Option<String> {
     }
     let body = if let Some(body) = value.strip_prefix("rgba(") {
         body
-    } else if let Some(body) = value.strip_prefix("rgb(") {
-        body
     } else {
-        return None;
+        value.strip_prefix("rgb(")?
     };
     let body = body.strip_suffix(')')?.trim();
     if let Some((channels, alpha)) = body.split_once('/') {

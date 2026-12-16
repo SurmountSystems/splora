@@ -134,6 +134,7 @@ fn branch_body(code: &str, liquid: bool) -> &str {
     balanced_inside(rest, else_rel + else_open_rel).unwrap_or("")
 }
 
+#[allow(dead_code)]
 fn string_literals(src: &str) -> String {
     let mut out = String::new();
     let mut chars = src.chars().peekable();
@@ -201,7 +202,7 @@ fn heading_texts(markup: &str) -> Vec<String> {
 fn nonliquid_dashboard_paints_transaction_fees_heading() {
     let paths = dashboard_paths();
     assert!(
-        paths.iter().any(|path| *path == "/fee-estimates"),
+        paths.contains(&"/fee-estimates"),
         "the dashboard does not load GET /fee-estimates: {paths:?}"
     );
     assert!(

@@ -9,7 +9,7 @@ use splora_frontend_shared::{input_lock_label, pqsb_parameters};
 const PQSB_ROUND: &str = "785379ad537982013a8878adabadad";
 
 fn pqsb_script() -> String {
-    format!("{PQSB_ROUND}21{}ac", format!("02{}", "11".repeat(32)))
+    format!("{PQSB_ROUND}2102{}ac", "11".repeat(32))
 }
 
 fn parse_tx(body: &str) -> Transaction {

@@ -912,6 +912,10 @@ mod tests {
             "crane src must keep include_str packaging files, SECURITY.md, and omit Menhera config"
         );
         assert!(
+            flake.contains("base == \"nextest.toml\""),
+            "crane src must keep .config/nextest.toml"
+        );
+        assert!(
             !flake.lines().any(|line| {
                 line.contains("base == \"rust-toolchain\"") && !line.contains("rust-toolchain.toml")
             }),
@@ -953,15 +957,15 @@ mod tests {
             let bytes = line.as_bytes();
             let mut i = 0;
             while i < bytes.len() {
-                if bytes[i] == b'"' {
-                    if let Some(end) = bytes[i + 1..].iter().position(|&b| b == b'"') {
-                        let inner = &line[i + 1..i + 1 + end];
-                        if is_rustsec_advisory_id(inner) {
-                            ids.push(inner.to_string());
-                        }
-                        i += 1 + end + 1;
-                        continue;
+                if bytes[i] == b'"'
+                    && let Some(end) = bytes[i + 1..].iter().position(|&b| b == b'"')
+                {
+                    let inner = &line[i + 1..i + 1 + end];
+                    if is_rustsec_advisory_id(inner) {
+                        ids.push(inner.to_string());
                     }
+                    i += 1 + end + 1;
+                    continue;
                 }
                 i += 1;
             }

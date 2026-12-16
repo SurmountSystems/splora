@@ -372,26 +372,26 @@ impl Dashboard {
             format!("Transaction Fees\n{fee_lines}")
         };
         self.lines = format!("{block_lines}\n{recent_lines}\n{fee_lines}\n{summary_lines}");
-        if client.network() == Network::Liquid {
-            if let Some(body) = read_optional(client, assets_registry_path())? {
-                let names = registry_issued_lines(&body);
-                if !names.is_empty() {
-                    // Assets page header. One whole line from this registry load.
-                    // Not a column title.
-                    self.lines.push('\n');
-                    self.lines.push_str("Assets\n");
-                    self.lines.push_str(&names);
-                }
-                let cards = registry_featured_card_lines(&body);
-                if !cards.is_empty() {
-                    self.lines.push('\n');
-                    self.lines.push_str(&cards);
-                }
-                for id in registry_asset_ids(&body) {
-                    self.lines.push('\n');
-                    self.lines.push_str(&format!("asset id {id}"));
-                    self.rows.push(format!("row asset {id}"));
-                }
+        if client.network() == Network::Liquid
+            && let Some(body) = read_optional(client, assets_registry_path())?
+        {
+            let names = registry_issued_lines(&body);
+            if !names.is_empty() {
+                // Assets page header. One whole line from this registry load.
+                // Not a column title.
+                self.lines.push('\n');
+                self.lines.push_str("Assets\n");
+                self.lines.push_str(&names);
+            }
+            let cards = registry_featured_card_lines(&body);
+            if !cards.is_empty() {
+                self.lines.push('\n');
+                self.lines.push_str(&cards);
+            }
+            for id in registry_asset_ids(&body) {
+                self.lines.push('\n');
+                self.lines.push_str(&format!("asset id {id}"));
+                self.rows.push(format!("row asset {id}"));
             }
         }
         Ok(())
@@ -521,45 +521,45 @@ impl BlockScreen {
         rows.extend(transaction_row_lines(&txs_body)?);
         let txids_body = read_required(client, &block_txids_path(&hash))?;
         lines.push(render_txids(&txids_body)?);
-        if let Some(status_body) = read_optional(client, &block_status_path(&hash))? {
-            if let Ok(status) = parse_block_status(&status_body) {
-                let height = status
-                    .height
-                    .map(|value| value.to_string())
-                    .unwrap_or_default();
-                let next = status.next_best.as_deref().unwrap_or("");
-                lines.push(format!(
-                    "block status in_best_chain {} height {height} next_best {next}",
-                    yes_no(status.in_best_chain)
-                ));
-                if let Some(next) = status.next_best.as_deref().filter(|next| !next.is_empty()) {
-                    rows.push(format!("row next_best {next}"));
-                }
+        if let Some(status_body) = read_optional(client, &block_status_path(&hash))?
+            && let Ok(status) = parse_block_status(&status_body)
+        {
+            let height = status
+                .height
+                .map(|value| value.to_string())
+                .unwrap_or_default();
+            let next = status.next_best.as_deref().unwrap_or("");
+            lines.push(format!(
+                "block status in_best_chain {} height {height} next_best {next}",
+                yes_no(status.in_best_chain)
+            ));
+            if let Some(next) = status.next_best.as_deref().filter(|next| !next.is_empty()) {
+                rows.push(format!("row next_best {next}"));
             }
         }
-        if let Some(header) = read_optional(client, &block_header_path(&hash))? {
-            if let Ok(hex) = parse_block_header(&header) {
-                lines.push(format!("block header {hex}"));
-                // Angular `i18n="block.header"`. The body is the header hex, not escaped.
-                lines.push(format!("Block Header Hex {hex}"));
-            }
+        if let Some(header) = read_optional(client, &block_header_path(&hash))?
+            && let Ok(hex) = parse_block_header(&header)
+        {
+            lines.push(format!("block header {hex}"));
+            // Angular `i18n="block.header"`. The body is the header hex, not escaped.
+            lines.push(format!("Block Header Hex {hex}"));
         }
-        if let Some(raw) = read_optional(client, &block_raw_path(&hash))? {
-            if let Ok(hex) = parse_block_raw_hex(&raw) {
-                lines.push(format!("block raw {hex}"));
-            }
+        if let Some(raw) = read_optional(client, &block_raw_path(&hash))?
+            && let Ok(hex) = parse_block_raw_hex(&raw)
+        {
+            lines.push(format!("block raw {hex}"));
         }
-        if let Some(txid_body) = read_optional(client, &block_txid_path(&hash, 0))? {
-            if let Ok(txid) = parse_block_txid(&txid_body) {
-                lines.push(txid);
-            }
+        if let Some(txid_body) = read_optional(client, &block_txid_path(&hash, 0))?
+            && let Ok(txid) = parse_block_txid(&txid_body)
+        {
+            lines.push(txid);
         }
         if !self.start_index.is_empty() {
             if !is_numeric_id(&self.start_index) {
                 return Err(ClientError::BadPath);
             }
             let start: u64 = self.start_index.parse().map_err(|_| ClientError::BadPath)?;
-            if start % 25 != 0 {
+            if !start.is_multiple_of(25) {
                 return Err(ClientError::BadPath);
             }
             let page_body = read_required(client, &block_txs_start_index_path(&hash, start))?;
@@ -803,67 +803,67 @@ impl TxScreen {
                 rows.push(format!("row output address {address}"));
             }
         }
-        if let Some(spends_body) = read_optional(client, &tx_outspends_path(&self.txid))? {
-            if let Ok(spends) = parse_outspends(&spends_body) {
-                for spend in spends {
-                    push_spend(
-                        &mut lines,
-                        &mut rows,
-                        spend.spent,
-                        spend.txid.as_deref(),
-                        spend.vin,
-                        spend.status.as_ref().map(|status| status.confirmed),
-                    );
-                }
+        if let Some(spends_body) = read_optional(client, &tx_outspends_path(&self.txid))?
+            && let Ok(spends) = parse_outspends(&spends_body)
+        {
+            for spend in spends {
+                push_spend(
+                    &mut lines,
+                    &mut rows,
+                    spend.spent,
+                    spend.txid.as_deref(),
+                    spend.vin,
+                    spend.status.as_ref().map(|status| status.confirmed),
+                );
             }
         }
         for (index, _) in tx.vout.iter().enumerate().take(50) {
             let path = tx_outspend_path(&self.txid, index as u64);
-            if let Some(body) = read_optional(client, &path)? {
-                if let Ok(spend) = parse_outspend(&body) {
-                    push_spend(
-                        &mut lines,
-                        &mut rows,
-                        spend.spent,
-                        spend.txid.as_deref(),
-                        spend.vin,
-                        spend.status.as_ref().map(|status| status.confirmed),
-                    );
+            if let Some(body) = read_optional(client, &path)?
+                && let Ok(spend) = parse_outspend(&body)
+            {
+                push_spend(
+                    &mut lines,
+                    &mut rows,
+                    spend.spent,
+                    spend.txid.as_deref(),
+                    spend.vin,
+                    spend.status.as_ref().map(|status| status.confirmed),
+                );
+            }
+        }
+        if let Some(proof_body) = read_optional(client, &tx_merkle_proof_path(&self.txid))?
+            && let Ok(proof) = parse_merkle_proof(&proof_body)
+        {
+            lines.push(format!(
+                "merkle block_height {} pos {}",
+                proof.block_height, proof.pos
+            ));
+            for hash in proof.merkle {
+                if !hash.is_empty() {
+                    lines.push(hash.clone());
+                    rows.push(format!("row merkle {hash}"));
                 }
             }
         }
-        if let Some(proof_body) = read_optional(client, &tx_merkle_proof_path(&self.txid))? {
-            if let Ok(proof) = parse_merkle_proof(&proof_body) {
-                lines.push(format!(
-                    "merkle block_height {} pos {}",
-                    proof.block_height, proof.pos
-                ));
-                for hash in proof.merkle {
-                    if !hash.is_empty() {
-                        lines.push(hash.clone());
-                        rows.push(format!("row merkle {hash}"));
-                    }
-                }
+        if let Some(hex_body) = read_optional(client, &tx_hex_path(&self.txid))?
+            && let Ok(hex) = parse_tx_hex(&hex_body)
+        {
+            if even_hex(&hex) {
+                lines.push(format!("tx hex {hex}"));
+            } else {
+                lines.push(hex);
             }
         }
-        if let Some(hex_body) = read_optional(client, &tx_hex_path(&self.txid))? {
-            if let Ok(hex) = parse_tx_hex(&hex_body) {
-                if even_hex(&hex) {
-                    lines.push(format!("tx hex {hex}"));
-                } else {
-                    lines.push(hex);
-                }
-            }
+        if let Some(raw_body) = read_optional(client, &tx_raw_path(&self.txid))?
+            && let Ok(hex) = parse_tx_raw_hex(&raw_body)
+        {
+            lines.push(format!("tx raw {hex}"));
         }
-        if let Some(raw_body) = read_optional(client, &tx_raw_path(&self.txid))? {
-            if let Ok(hex) = parse_tx_raw_hex(&raw_body) {
-                lines.push(format!("tx raw {hex}"));
-            }
-        }
-        if let Some(proof_body) = read_optional(client, &tx_merkleblock_proof_path(&self.txid))? {
-            if let Ok(hex) = parse_merkleblock_proof(&proof_body) {
-                lines.push(format!("merkleblock {hex}"));
-            }
+        if let Some(proof_body) = read_optional(client, &tx_merkleblock_proof_path(&self.txid))?
+            && let Ok(hex) = parse_merkleblock_proof(&proof_body)
+        {
+            lines.push(format!("merkleblock {hex}"));
         }
         lines.extend(peg_lines(&body));
         lines.extend(poison_lines_for_tx(
@@ -1071,10 +1071,10 @@ impl AddressScreen {
             }
             // The paragraph is its own line. A scripthash summary does not paint it.
             // The phrase stays once, so it does not also stay on the stats line.
-            if !self.use_scripthash {
-                if let Some(words) = unspent_txo_words(&stats_body) {
-                    lines.push(words);
-                }
+            if !self.use_scripthash
+                && let Some(words) = unspent_txo_words(&stats_body)
+            {
+                lines.push(words);
             }
         }
         if self.use_scripthash {
@@ -1114,19 +1114,18 @@ impl AddressScreen {
             {
                 lines.push(format!("Type {badge}"));
             }
-            if self.last_seen.is_empty() {
-                if let Some(warning) = address_multisig_warning(client.network(), script, &txs_body)
-                {
-                    lines.push(warning);
-                }
+            if self.last_seen.is_empty()
+                && let Some(warning) = address_multisig_warning(client.network(), script, &txs_body)
+            {
+                lines.push(warning);
             }
         }
         let mut rows = vec![address_funded_row(&stats_body)?];
         rows.push(format!("row script {script}"));
-        if self.last_seen.is_empty() {
-            if let Some(heading) = loaded_transactions_of_line(&stats_body, &txs_body) {
-                lines.push(heading);
-            }
+        if self.last_seen.is_empty()
+            && let Some(heading) = loaded_transactions_of_line(&stats_body, &txs_body)
+        {
+            lines.push(heading);
         }
         // The address page heading is only for a transaction list longer than two rows.
         if !self.use_scripthash && self.last_seen.is_empty() && address_txs_exceed_two(&txs_body) {
@@ -1142,22 +1141,22 @@ impl AddressScreen {
         }
         lines.push(utxo_text);
         rows.extend(utxo_value_rows(&utxo_body)?);
-        if let Some(body) = mempool_body {
-            if body.trim() != "[]" {
-                if let Ok(text) = render_tx_list(&body) {
-                    if text != "The transaction list is empty." {
-                        lines.push(text);
-                    }
-                }
-                if let Ok(extra) = transaction_row_lines(&body) {
-                    rows.extend(extra);
-                }
+        if let Some(body) = mempool_body
+            && body.trim() != "[]"
+        {
+            if let Ok(text) = render_tx_list(&body)
+                && text != "The transaction list is empty."
+            {
+                lines.push(text);
+            }
+            if let Ok(extra) = transaction_row_lines(&body) {
+                rows.extend(extra);
             }
         }
-        if !self.use_scripthash {
-            if let Some(summary_body) = read_optional(client, &address_txs_summary_path(script))? {
-                let _ = paint_address_tx_page(&summary_body, &mut lines, &mut rows)?;
-            }
+        if !self.use_scripthash
+            && let Some(summary_body) = read_optional(client, &address_txs_summary_path(script))?
+        {
+            let _ = paint_address_tx_page(&summary_body, &mut lines, &mut rows)?;
         }
         lines.extend(highlight_lines(&txs_body, script));
         lines.extend(peg_lines(&txs_body));
@@ -1265,24 +1264,24 @@ impl MempoolScreen {
         let mut rows = recent_tx_rows(&to_paint);
         let mut lines = vec![summary_lines, recent_lines];
         if !self.paused {
-            if let Some(body) = read_optional(client, mempool_txids_path())? {
-                if let Ok(txids) = parse_mempool_txids(&body) {
-                    if let Some(last) = txids.last() {
-                        rows.push(format!("row mempool page {last}"));
-                    }
-                    for txid in &txids {
-                        rows.push(format!("row mempool txid {txid}"));
-                    }
+            if let Some(body) = read_optional(client, mempool_txids_path())?
+                && let Ok(txids) = parse_mempool_txids(&body)
+            {
+                if let Some(last) = txids.last() {
+                    rows.push(format!("row mempool page {last}"));
+                }
+                for txid in &txids {
+                    rows.push(format!("row mempool txid {txid}"));
                 }
             }
             if !self.last_seen.is_empty() {
                 let page = mempool_txids_page_path(&self.last_seen);
-                if let Some(body) = read_optional(client, &page)? {
-                    if let Ok(txids) = parse_mempool_txids(&body) {
-                        for txid in txids {
-                            lines.push(txid.clone());
-                            rows.push(format!("row mempool txid {txid}"));
-                        }
+                if let Some(body) = read_optional(client, &page)?
+                    && let Ok(txids) = parse_mempool_txids(&body)
+                {
+                    for txid in txids {
+                        lines.push(txid.clone());
+                        rows.push(format!("row mempool txid {txid}"));
                     }
                 }
             }
@@ -1631,10 +1630,10 @@ fn input_multisig_warning(input: &splora_frontend_shared::wire::TxInput) -> Opti
     multisig_label(asm)
 }
 
-fn kept_inner_asm<'a>(
-    input: &'a splora_frontend_shared::wire::TxInput,
+fn kept_inner_asm(
+    input: &splora_frontend_shared::wire::TxInput,
     drop_wrapped_pubkey: bool,
-) -> Option<&'a str> {
+) -> Option<&str> {
     if drop_wrapped_pubkey {
         let witness = input
             .witness
@@ -2068,18 +2067,17 @@ impl MultiAddressScreen {
                 addresses_txs_summary_path(),
                 "application/json",
                 body,
-            )? {
-                if let Ok(summaries) = parse_addresses_txs_summary(&response) {
-                    for summary in summaries {
-                        rows.push(format!(
-                            "row summary txid {} height {} value {} time {} tx_position {}",
-                            summary.txid,
-                            summary.height,
-                            summary.value,
-                            summary.time,
-                            summary.tx_position
-                        ));
-                    }
+            )? && let Ok(summaries) = parse_addresses_txs_summary(&response)
+            {
+                for summary in summaries {
+                    rows.push(format!(
+                        "row summary txid {} height {} value {} time {} tx_position {}",
+                        summary.txid,
+                        summary.height,
+                        summary.value,
+                        summary.time,
+                        summary.tx_position
+                    ));
                 }
             }
             let mut address_refs = Vec::new();
@@ -2096,11 +2094,10 @@ impl MultiAddressScreen {
                 let body = addresses_txs_body(&refs);
                 if let Some(response) =
                     post_optional(client, addresses_txs_path(), "application/json", body)?
+                    && let Ok(txs) = parse_addresses_txs(&response)
                 {
-                    if let Ok(txs) = parse_addresses_txs(&response) {
-                        for tx in txs {
-                            rows.push(format!("row tx txid {} fee {}", tx.txid, tx.fee));
-                        }
+                    for tx in txs {
+                        rows.push(format!("row tx txid {} fee {}", tx.txid, tx.fee));
                     }
                 }
             }
@@ -2109,11 +2106,10 @@ impl MultiAddressScreen {
                 let body = scripthashes_txs_body(&refs);
                 if let Some(response) =
                     post_optional(client, scripthashes_txs_path(), "application/json", body)?
+                    && let Ok(txs) = parse_scripthashes_txs(&response)
                 {
-                    if let Ok(txs) = parse_scripthashes_txs(&response) {
-                        for tx in txs {
-                            rows.push(format!("row tx txid {} fee {}", tx.txid, tx.fee));
-                        }
+                    for tx in txs {
+                        rows.push(format!("row tx txid {} fee {}", tx.txid, tx.fee));
                     }
                 }
             }
@@ -2499,7 +2495,9 @@ fn is_64_hex(value: &str) -> bool {
 }
 
 fn even_hex(text: &str) -> bool {
-    !text.is_empty() && text.len() % 2 == 0 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+    !text.is_empty()
+        && text.len().is_multiple_of(2)
+        && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// Bech32-style addresses are longer than 26 and are not a pure 64-hex id.
@@ -2634,6 +2632,7 @@ fn read_probe<G: ExplorerGet>(
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum HexHit {
     Tx(String),
     Block(String),
@@ -2679,15 +2678,17 @@ fn classify_hex<G: ExplorerGet>(
     client: &ExplorerClient<G>,
     token: &str,
 ) -> Result<HexHit, ClientError> {
-    if let ProbeBody::Hit(body) = read_probe(client, &tx_path(token))? {
-        if indexer_sentence(&body).is_none() && parse_tx(&body).is_ok() {
-            return Ok(HexHit::Tx(token.to_string()));
-        }
+    if let ProbeBody::Hit(body) = read_probe(client, &tx_path(token))?
+        && indexer_sentence(&body).is_none()
+        && parse_tx(&body).is_ok()
+    {
+        return Ok(HexHit::Tx(token.to_string()));
     }
-    if let ProbeBody::Hit(body) = read_probe(client, &block_path(token))? {
-        if indexer_sentence(&body).is_none() && parse_block(&body).is_ok() {
-            return Ok(HexHit::Block(token.to_string()));
-        }
+    if let ProbeBody::Hit(body) = read_probe(client, &block_path(token))?
+        && indexer_sentence(&body).is_none()
+        && parse_block(&body).is_ok()
+    {
+        return Ok(HexHit::Block(token.to_string()));
     }
     if client.network() == Network::Liquid {
         let path = asset_path(token);
@@ -3634,10 +3635,10 @@ fn render_tx_parties(
         }
         // Ordinals envelope on this taproot script-path spend. Liquid stays off.
         // The script and the witness stay off this line.
-        if let Some(network) = network {
-            if let Some(label) = inscription_line(input, network) {
-                lines.push(label.to_string());
-            }
+        if let Some(network) = network
+            && let Some(label) = inscription_line(input, network)
+        {
+            lines.push(label.to_string());
         }
         if let Some(issuance) = &input.issuance {
             lines.extend(issuance_lines(issuance));
@@ -3653,10 +3654,10 @@ fn render_tx_parties(
             "output address {address} value {}",
             blinded_value_text(output)
         ));
-        if is_pqb_v1_script(&output.script_pubkey) {
-            if let Some(hash) = script_hash_hex(&output.script_pubkey) {
-                lines.push(format!("/scripthash/{hash}"));
-            }
+        if is_pqb_v1_script(&output.script_pubkey)
+            && let Some(hash) = script_hash_hex(&output.script_pubkey)
+        {
+            lines.push(format!("/scripthash/{hash}"));
         }
         push_script_type(&mut lines, "output", &output.script_pubkey_type);
         push_output_type(&mut lines, &output.script_pubkey_type);
@@ -3994,9 +3995,7 @@ fn issuance_amount_line(
 fn output_total_words(tx: &splora_frontend_shared::wire::Transaction) -> Option<String> {
     let mut sum: u128 = 0;
     for output in &tx.vout {
-        let Some(value) = output.value else {
-            return None;
-        };
+        let value = output.value?;
         sum += u128::from(value);
     }
     Some(format!("output total {sum}"))
@@ -4169,10 +4168,10 @@ fn adjusted_vsize_words(document: &serde_json::Value) -> Option<String> {
     let sigops = json_u64_at(document, "sigops")?;
     let value = (weight as f64 / 4.0).max(sigops as f64 * 5.0);
     let text = two_decimals_half_away_from_zero(value);
-    if let Some(whole) = text.strip_suffix(".00") {
-        if whole != "1" {
-            return Some(format!("Adjusted vsize {text}"));
-        }
+    if let Some(whole) = text.strip_suffix(".00")
+        && whole != "1"
+    {
+        return Some(format!("Adjusted vsize {text}"));
     }
     None
 }
@@ -4761,11 +4760,11 @@ fn append_tx_body(lines: &mut String, body: &str) {
     if body.is_empty() {
         return;
     }
-    if let Ok(rendered) = render_tx_list(body) {
-        if rendered != "The transaction list is empty." {
-            lines.push('\n');
-            lines.push_str(&rendered);
-        }
+    if let Ok(rendered) = render_tx_list(body)
+        && rendered != "The transaction list is empty."
+    {
+        lines.push('\n');
+        lines.push_str(&rendered);
     }
 }
 
@@ -5188,14 +5187,13 @@ fn poison_lines_for_tx(
 fn poison_parties(tx: &splora_frontend_shared::wire::Transaction) -> Vec<(String, String)> {
     let mut parties = Vec::new();
     for input in &tx.vin {
-        if let Some(prev) = &input.prevout {
-            if let Some(address) = prev
+        if let Some(prev) = &input.prevout
+            && let Some(address) = prev
                 .script_pubkey_address
                 .as_deref()
                 .filter(|address| !address.is_empty())
-            {
-                parties.push((address.to_string(), prev.script_pubkey_type.clone()));
-            }
+        {
+            parties.push((address.to_string(), prev.script_pubkey_type.clone()));
         }
     }
     for output in &tx.vout {
@@ -5374,10 +5372,9 @@ fn render_broadcast_result(body: &str) -> Result<String, ClientError> {
     }
     if let Ok(result) =
         serde_json::from_str::<splora_frontend_shared::wire::BroadcastResult>(trimmed)
+        && !result.txid.is_empty()
     {
-        if !result.txid.is_empty() {
-            return Ok(format!("broadcast txid {}", result.txid));
-        }
+        return Ok(format!("broadcast txid {}", result.txid));
     }
     // POST /tx returns the txid as text/plain. A JSON object uses BroadcastResult above.
     // A sentence with a space stays the indexer text.
@@ -5632,11 +5629,11 @@ impl<G> ScreenHost<G> {
             }
         } else if field == names[1] {
             self.calculator = enter_btc(&self.calculator, amount);
-        } else if field == names[2] {
-            if let Ok(sats) = amount.parse::<u64>() {
-                let btc = sats_to_btc(sats);
-                self.calculator = enter_btc(&self.calculator, &btc);
-            }
+        } else if field == names[2]
+            && let Ok(sats) = amount.parse::<u64>()
+        {
+            let btc = sats_to_btc(sats);
+            self.calculator = enter_btc(&self.calculator, &btc);
         }
     }
 
@@ -5848,12 +5845,12 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
         self.tx.txid = token;
         self.screen = Screen::Tx;
         let loaded = self.tx.load(&self.client);
-        if let Err(ClientError::Http(message)) = &loaded {
-            if message.starts_with("missing ") {
-                self.tx.body.clear();
-                self.tx.rows.clear();
-                return self.finish(Ok(()));
-            }
+        if let Err(ClientError::Http(message)) = &loaded
+            && message.starts_with("missing ")
+        {
+            self.tx.body.clear();
+            self.tx.rows.clear();
+            return self.finish(Ok(()));
         }
         self.finish(loaded)
     }
@@ -5949,7 +5946,7 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
             Ok(start) => start,
             Err(_) => return self.finish(Err(ClientError::BadPath)),
         };
-        if start % 25 != 0 {
+        if !start.is_multiple_of(25) {
             return self.finish(Err(ClientError::BadPath));
         }
         self.block.start_index = index.to_string();
@@ -5976,7 +5973,7 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
             Screen::Dashboard => {
                 if self.dashboard.search.trim().is_empty() {
                     self.dashboard.load(&self.client)?;
-                    if let Some(backlog) = self.dashboard.mempool_backlog.clone() {
+                    if let Some(backlog) = self.dashboard.mempool_backlog {
                         self.set_mempool_backlog(backlog);
                     }
                     Ok(())
@@ -6026,10 +6023,11 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
         }
         if is_numeric_id(&query) && query.len() == 64 {
             let path = format!("/block-height/{query}");
-            if let ProbeBody::Hit(body) = read_probe(&self.client, &path)? {
-                if indexer_sentence(&body).is_none() && parse_block_height(&body).is_ok() {
-                    return self.open_block(&query);
-                }
+            if let ProbeBody::Hit(body) = read_probe(&self.client, &path)?
+                && indexer_sentence(&body).is_none()
+                && parse_block_height(&body).is_ok()
+            {
+                return self.open_block(&query);
             }
         }
         if is_64_hex(&query) {
@@ -6039,10 +6037,10 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
         if looks_like_address(&query) {
             return self.open_address(&query);
         }
-        if self.client.network() == Network::Liquid {
-            if let Ok(()) = self.show_liquid_search() {
-                return Ok(());
-            }
+        if self.client.network() == Network::Liquid
+            && let Ok(()) = self.show_liquid_search()
+        {
+            return Ok(());
         }
         self.show_prefix(&query)
     }
@@ -6699,7 +6697,7 @@ mod tests {
             assert!(!text.contains('{'), "{}", page.title());
             assert!(!text.contains("chain_stats"));
             assert!(!text.is_empty());
-            assert_eq!(screen.summary().starts_with(page.title()), true);
+            assert!(screen.summary().starts_with(page.title()));
             for banned in BANNED_URL_PARTS {
                 if page == StaticPage::Docs && *banned == "/txs/package" {
                     continue;
@@ -9534,9 +9532,7 @@ mod tests {
 
         let asset = hex64("12");
         let asset_body = r#"{"name":"Tether USD","ticker":"USDt","precision":8}"#;
-        let asset_tx = format!(
-            r#"[{{"txid":"assettx1","version":1,"locktime":0,"vin":[],"vout":[],"size":1,"weight":4,"sigops":0,"fee":1,"status":{{"confirmed":true}}}}]"#
-        );
+        let asset_tx = r#"[{"txid":"assettx1","version":1,"locktime":0,"vin":[],"vout":[],"size":1,"weight":4,"sigops":0,"fee":1,"status":{"confirmed":true}}]"#.to_string();
         let (mut host, rec) = host_with(
             Network::Liquid,
             BTreeMap::from([

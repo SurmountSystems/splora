@@ -33,6 +33,23 @@
         "type": "github"
       }
     },
+    "mempool": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797259698,
+        "narHash": "sha256-Sd5Me8oL6Kp/gTtcRg/FDofBUpAgTpFuavyf1UZPiPU=",
+        "owner": "mempool",
+        "repo": "mempool",
+        "rev": "8fea1d5924768ec8001b46316738118b779cf46f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "mempool",
+        "repo": "mempool",
+        "rev": "8fea1d5924768ec8001b46316738118b779cf46f",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1797189117,
@@ -53,6 +70,7 @@
       "inputs": {
         "asset-registry": "asset-registry",
         "crane": "crane",
+        "mempool": "mempool",
         "nixpkgs": "nixpkgs",
         "rust-overlay": "rust-overlay"
       }

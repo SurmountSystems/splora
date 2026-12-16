@@ -430,7 +430,7 @@ fn rest_of_indexer_screen_shows_height_broadcast_history_and_liquid() {
                 "/addresses/txs/summary".to_string(),
                 summary_posts.to_string(),
             ),
-            (format!("/address/addrA"), address_stats("addrA")),
+            ("/address/addrA".to_string(), address_stats("addrA")),
             ("/address/addrA/txs".to_string(), "[]".to_string()),
         ]),
     );
@@ -11842,7 +11842,7 @@ fn blocks_list_paints_txs_label() {
     fn assert_label_before_count(painted: &str, id: &str, count: &str) {
         let lines: Vec<&str> = painted.lines().collect();
         assert!(
-            lines.iter().any(|line| *line == LABEL),
+            lines.contains(&LABEL),
             "no line is exactly {LABEL}: {painted}"
         );
         let marker = format!("tx_count {count}");
@@ -18622,7 +18622,7 @@ fn address_screen_paints_there_are_no_unspent_outputs() {
             "{SENTENCE} does not come immediately before {NEXT}: {text}"
         );
         assert!(
-            !lines.iter().any(|line| *line == "Unspent Outputs"),
+            !lines.contains(&"Unspent Outputs"),
             "an empty utxo list painted Unspent Outputs: {text}"
         );
     }

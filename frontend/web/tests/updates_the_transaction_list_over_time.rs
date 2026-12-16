@@ -75,10 +75,10 @@ fn visible_txid_texts(markup: &str) -> Vec<&str> {
             .find("</t")
             .map(|end| cell_start + end)
             .unwrap_or(list.len());
-        if let Some(text) = anchor_text(&list[cell_start..cell_end]) {
-            if !text.is_empty() {
-                texts.push(text);
-            }
+        if let Some(text) = anchor_text(&list[cell_start..cell_end])
+            && !text.is_empty()
+        {
+            texts.push(text);
         }
         search_from = cell_end;
         if search_from >= list.len() {

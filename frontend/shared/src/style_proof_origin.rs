@@ -71,10 +71,10 @@ fn origin_file_path(origin: &str) -> String {
     let Some(rest) = decoded.strip_prefix("file://") else {
         return decoded;
     };
-    if let Some(after_host) = rest.strip_prefix("localhost") {
-        if let Some(path) = after_host.strip_prefix('/') {
-            return format!("/{path}");
-        }
+    if let Some(after_host) = rest.strip_prefix("localhost")
+        && let Some(path) = after_host.strip_prefix('/')
+    {
+        return format!("/{path}");
     }
     if rest.starts_with('/') {
         rest.to_string()

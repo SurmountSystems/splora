@@ -12,7 +12,7 @@ pub(crate) fn await_open_then_quit<V: 'static>(
 ) {
     cx.spawn(async move |cx| {
         opened.await.expect(expect);
-        let _ = cx.update(|app| app.quit());
+        cx.update(|app| app.quit());
     })
     .detach();
 }

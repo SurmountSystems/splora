@@ -125,7 +125,7 @@ pub struct NativeRegistryAsset {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum RegistryAsset {
-    Issued(IssuedRegistryAsset),
+    Issued(Box<IssuedRegistryAsset>),
     Native(NativeRegistryAsset),
 }
 

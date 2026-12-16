@@ -58,7 +58,7 @@ fn asm_and_transaction_list_label_pqb_locks() {
 
     let pqb_tx = parse_tx(&tx_json(
         "pqb-list",
-        &vin_json(&output_json(&ordinary)),
+        &vin_json(&output_json(ordinary)),
         &output_json(&pqb),
     ));
     let list_labels = transaction_list_lock_labels(&pqb_tx);

@@ -67,25 +67,23 @@ fn segwit_pqsb_parts_are_named_as_espresso_docs() {
         .expect("per-position SegWit PQSB witness layout");
     let labels: Vec<&str> = unlock.iter().map(|(_, label)| label.as_str()).collect();
     assert!(
-        labels.iter().any(|label| *label == "Ordinary signature"),
+        labels.contains(&"Ordinary signature"),
         "SegWit PQSB witness must name the ordinary signature: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "Position 1: tag"),
+        labels.contains(&"Position 1: tag"),
         "SegWit PQSB witness must name the position tag: {labels:?}"
     );
     assert!(
-        labels
-            .iter()
-            .any(|label| *label == "Position 1: signature T, key A, opening, key B"),
+        labels.contains(&"Position 1: signature T, key A, opening, key B"),
         "SegWit PQSB witness must name the position group: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "Position 1: index"),
+        labels.contains(&"Position 1: index"),
         "SegWit PQSB witness must name the position index: {labels:?}"
     );
     assert!(
-        labels.iter().any(|label| *label == "PQSB witness script"),
+        labels.contains(&"PQSB witness script"),
         "SegWit PQSB witness must name the witness script: {labels:?}"
     );
 }

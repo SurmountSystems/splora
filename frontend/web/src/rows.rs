@@ -696,10 +696,10 @@ fn output_party_at(
                 html_escape(address)
             ));
         }
-    } else if crate::pqb::is_pqb_v1_script(&output.script_pubkey) {
-        if let Some(hash) = crate::pqb::script_hash_hex(&output.script_pubkey) {
-            inner.push_str(&scripthash_anchor(&hash));
-        }
+    } else if crate::pqb::is_pqb_v1_script(&output.script_pubkey)
+        && let Some(hash) = crate::pqb::script_hash_hex(&output.script_pubkey)
+    {
+        inner.push_str(&scripthash_anchor(&hash));
     }
     if output.script_pubkey_type == "op_return" {
         inner.push_str("<span class=\"scriptpubkey-type\">op_return</span>");
@@ -2437,9 +2437,7 @@ pub fn features_label_markup(body: &str, network: &str) -> String {
 fn output_total_words(tx: &Transaction) -> Option<String> {
     let mut sum: u128 = 0;
     for output in &tx.vout {
-        let Some(value) = output.value else {
-            return None;
-        };
+        let value = output.value?;
         sum += value as u128;
     }
     Some(format!("Output total {sum}"))
@@ -2782,10 +2780,10 @@ fn raw_octet_markup(
     if body.is_empty() {
         return String::new();
     }
-    if let Ok(text) = std::str::from_utf8(body) {
-        if let Some(notice) = raw_failure_notice(text) {
-            return notice;
-        }
+    if let Ok(text) = std::str::from_utf8(body)
+        && let Some(notice) = raw_failure_notice(text)
+    {
+        return notice;
     }
     match parse(body) {
         Ok(bytes) if !bytes.is_empty() => {
@@ -3870,10 +3868,10 @@ fn vin_vout_tables(vin_rows: &str, vout_rows: &str) -> String {
 fn asset_labels_from_tx(tx: &Transaction) -> String {
     let mut vin_rows = String::new();
     for input in &tx.vin {
-        if let Some(prevout) = input.prevout.as_ref() {
-            if let Some(cell) = output_asset_cell(prevout) {
-                vin_rows.push_str(&format!("<tr><td>{cell}</td></tr>"));
-            }
+        if let Some(prevout) = input.prevout.as_ref()
+            && let Some(cell) = output_asset_cell(prevout)
+        {
+            vin_rows.push_str(&format!("<tr><td>{cell}</td></tr>"));
         }
     }
     let mut vout_rows = String::new();
@@ -4275,11 +4273,9 @@ pub fn block_details_markup(block_json: &str, open: bool) -> String {
     }
     // GPUI whole line. Closed details omit this line. A missing key stays off.
     let mut previous_line = String::new();
-    if open {
-        if let Some(previous) = nonempty(block.previous_block_hash.as_deref()) {
-            let previous = html_escape(previous);
-            previous_line = format!("\npreviousblockhash {previous}\n");
-        }
+    if open && let Some(previous) = nonempty(block.previous_block_hash.as_deref()) {
+        let previous = html_escape(previous);
+        previous_line = format!("\npreviousblockhash {previous}\n");
     }
     // GPUI whole line. Closed details omit this line. The raw integer stays.
     let median_line = if open {

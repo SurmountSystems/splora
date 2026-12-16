@@ -830,7 +830,7 @@ fn hex_nibble(byte: u8) -> Result<u8, ParseError> {
 }
 
 fn decode_hex(text: &str) -> Result<Vec<u8>, ParseError> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err(ParseError::new("hex length was odd"));
     }
     let bytes = text.as_bytes();

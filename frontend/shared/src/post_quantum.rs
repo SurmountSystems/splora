@@ -100,6 +100,7 @@ struct ScriptOp {
 enum BinohashVariant {
     Qsb,
     PqbV1,
+    PqbPreV1,
     Pqb,
     Poc,
     Unknown,
@@ -146,24 +147,23 @@ pub fn input_lock_label(input: &TxInput) -> Option<&'static str> {
         .prevout
         .as_ref()
         .map(|output| output.script_pubkey_type.as_str());
-    if prev_type != Some("op_return") {
-        if let Some(prevout) = &input.prevout {
-            if let Some(scheme) = post_quantum_scheme(&prevout.script_pubkey) {
-                return Some(scheme.label());
-            }
-        }
+    if prev_type != Some("op_return")
+        && let Some(prevout) = &input.prevout
+        && let Some(scheme) = post_quantum_scheme(&prevout.script_pubkey)
+    {
+        return Some(scheme.label());
     }
-    if let Some(witness_script) = extract_input_witness_script_hex(input) {
-        if let Some(scheme) = post_quantum_scheme(witness_script) {
-            return Some(scheme.label());
-        }
+    if let Some(witness_script) = extract_input_witness_script_hex(input)
+        && let Some(scheme) = post_quantum_scheme(witness_script)
+    {
+        return Some(scheme.label());
     }
-    if prev_type == Some("p2sh") && input.witness.as_ref().is_none_or(|stack| stack.is_empty()) {
-        if let Some(redeem) = extract_last_push_hex(&input.script_sig) {
-            if let Some(scheme) = post_quantum_scheme(&redeem) {
-                return Some(scheme.label());
-            }
-        }
+    if prev_type == Some("p2sh")
+        && input.witness.as_ref().is_none_or(|stack| stack.is_empty())
+        && let Some(redeem) = extract_last_push_hex(&input.script_sig)
+        && let Some(scheme) = post_quantum_scheme(&redeem)
+    {
+        return Some(scheme.label());
     }
     None
 }
@@ -180,17 +180,17 @@ pub fn output_lock_label(output: &TxOutput) -> Option<&'static str> {
 pub fn transaction_list_lock_labels(tx: &Transaction) -> Vec<&'static str> {
     let mut labels = Vec::new();
     for input in &tx.vin {
-        if let Some(label) = input_lock_label(input) {
-            if !labels.contains(&label) {
-                labels.push(label);
-            }
+        if let Some(label) = input_lock_label(input)
+            && !labels.contains(&label)
+        {
+            labels.push(label);
         }
     }
     for output in &tx.vout {
-        if let Some(label) = output_lock_label(output) {
-            if !labels.contains(&label) {
-                labels.push(label);
-            }
+        if let Some(label) = output_lock_label(output)
+            && !labels.contains(&label)
+        {
+            labels.push(label);
         }
     }
     labels
@@ -601,7 +601,7 @@ fn is_standard_der_sig(hex: &str) -> bool {
 }
 
 fn parse_canonical_der_r_length(hex: &str) -> Option<usize> {
-    if hex.len() < 18 || hex.len() % 2 != 0 || !hex.starts_with("30") {
+    if hex.len() < 18 || !hex.len().is_multiple_of(2) || !hex.starts_with("30") {
         return None;
     }
     if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -645,7 +645,7 @@ fn extract_asm_push_hex(item: &str) -> Option<&str> {
         || opcode.eq_ignore_ascii_case("PUSHDATA2")
         || opcode.eq_ignore_ascii_case("PUSHDATA4");
     if !is_push
-        || hex.len() % 2 != 0
+        || !hex.len().is_multiple_of(2)
         || hex.is_empty()
         || !hex.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
@@ -1077,10 +1077,10 @@ fn is_qsb_small_int(item: &str) -> bool {
     if item == "0" {
         return true;
     }
-    if let Some(number) = item.strip_prefix("PUSHNUM_") {
-        if let Ok(value) = number.parse::<u8>() {
-            return (1..=16).contains(&value);
-        }
+    if let Some(number) = item.strip_prefix("PUSHNUM_")
+        && let Ok(value) = number.parse::<u8>()
+    {
+        return (1..=16).contains(&value);
     }
     if let Some(hex) = item.strip_prefix("PUSHBYTES_1 ") {
         return hex.len() == 2 && hex.bytes().all(|byte| byte.is_ascii_hexdigit());
@@ -1094,7 +1094,7 @@ fn is_qsb_small_int(item: &str) -> bool {
 /// ASM section labels keyed by instruction index.
 pub fn asm_lock_markers(script_hex: &str) -> Vec<(usize, String)> {
     if script_hex.len() < PQSB_ROUND_LENGTH * 2
-        || script_hex.len() % 2 != 0
+        || !script_hex.len().is_multiple_of(2)
         || script_hex.starts_with("6a")
     {
         return Vec::new();
@@ -1140,10 +1140,10 @@ pub fn asm_lock_markers(script_hex: &str) -> Vec<(usize, String)> {
         push_binohash_lock_markers(&mut markers, &ops, analysis, pqsb_legacy);
     }
     if !pqsb_rounds.is_empty() || structural_pqsb {
-        if binohash.is_none() {
-            if let Some(label) = pqsb_commitments_label(pqsb_leading_commitments(&ops)) {
-                markers.entry(0).or_insert(label);
-            }
+        if binohash.is_none()
+            && let Some(label) = pqsb_commitments_label(pqsb_leading_commitments(&ops))
+        {
+            markers.entry(0).or_insert(label);
         }
         for (idx, round) in pqsb_rounds.iter().enumerate() {
             markers.entry(round.op_index).or_insert_with(|| {
@@ -1317,21 +1317,21 @@ fn push_binohash_lock_markers(
                 round_start = Some(pool.end);
             }
         }
-        if round_start.is_none() {
-            if let Some(prev) = prev_cms {
-                round_start = Some(prev + 1);
-            }
+        if round_start.is_none()
+            && let Some(prev) = prev_cms
+        {
+            round_start = Some(prev + 1);
         }
-        if let Some(start) = round_start {
-            if start < cms_index {
-                markers.entry(start).or_insert_with(|| {
-                    if pqsb_legacy {
-                        format!("Component {}: list check", idx + 1)
-                    } else {
-                        format!("Round {}", idx + 1)
-                    }
-                });
-            }
+        if let Some(start) = round_start
+            && start < cms_index
+        {
+            markers.entry(start).or_insert_with(|| {
+                if pqsb_legacy {
+                    format!("Component {}: list check", idx + 1)
+                } else {
+                    format!("Round {}", idx + 1)
+                }
+            });
         }
         prev_cms = Some(cms_index);
     }
@@ -1478,7 +1478,7 @@ fn electrum_pqb_funded_count(script_hex: &str, txs: &[Transaction]) -> u64 {
 
 /// The post-quantum lock scheme a script follows, if any.
 pub fn post_quantum_scheme(hex: &str) -> Option<PostQuantumScheme> {
-    if hex.len() < PQSB_ROUND_LENGTH * 2 || hex.len() % 2 != 0 || hex.starts_with("6a") {
+    if hex.len() < PQSB_ROUND_LENGTH * 2 || !hex.len().is_multiple_of(2) || hex.starts_with("6a") {
         return None;
     }
     let maybe_binohash = hex.len() >= BINOHASH_MIN_POOL * BINOHASH_DUMMY_MIN_BYTES * 2;
@@ -1489,10 +1489,8 @@ pub fn post_quantum_scheme(hex: &str) -> Option<PostQuantumScheme> {
     }
     let bytes = decode_hex(hex)?;
     let ops = parse_script_ops(&bytes);
-    if maybe_binohash {
-        if let Some(binohash) = analyze_binohash_ops(&bytes, &ops) {
-            return Some(binohash);
-        }
+    if maybe_binohash && let Some(binohash) = analyze_binohash_ops(&bytes, &ops) {
+        return Some(binohash);
     }
     if (has_round_tail && !find_pqsb_rounds(&ops).is_empty())
         || (maybe_structural_pqsb && is_structural_pqsb_ops(&bytes, &ops))
@@ -1507,7 +1505,7 @@ fn analyze_binohash_ops(bytes: &[u8], ops: &[ScriptOp]) -> Option<PostQuantumSch
     match analysis.variant {
         BinohashVariant::Qsb => Some(PostQuantumScheme::Qsb),
         BinohashVariant::PqbV1 => Some(PostQuantumScheme::PqbV1),
-        BinohashVariant::Pqb => Some(PostQuantumScheme::Pqb),
+        BinohashVariant::Pqb | BinohashVariant::PqbPreV1 => Some(PostQuantumScheme::Pqb),
         BinohashVariant::Poc | BinohashVariant::Unknown => {
             let has_round_tail = contains_ignore_ascii_case(&hex_lower(bytes), "78adabadad");
             let maybe_structural_pqsb = bytes.len() >= PQSB_MIN_STRUCTURAL_BYTES;
@@ -1587,15 +1585,13 @@ fn binohash_analysis(bytes: &[u8], ops: &[ScriptOp]) -> Option<BinohashAnalysis>
     let mut hash_to_sig = false;
     let mut size_puzzle = false;
     for (index, op) in ops.iter().enumerate() {
-        if is_exact_op(op, OP_CHECKMULTISIG) || is_exact_op(op, OP_CHECKMULTISIGVERIFY) {
-            if index > 0 {
-                if let Some(count) = small_script_number(&ops[index - 1], 1) {
-                    if count >= 2 {
-                        has_digest_round = true;
-                        checkmultisig_indices.push(index);
-                    }
-                }
-            }
+        if (is_exact_op(op, OP_CHECKMULTISIG) || is_exact_op(op, OP_CHECKMULTISIGVERIFY))
+            && index > 0
+            && let Some(count) = small_script_number(&ops[index - 1], 1)
+            && count >= 2
+        {
+            has_digest_round = true;
+            checkmultisig_indices.push(index);
         }
         if op.data.is_none() && is_pq_hash_op(op.op) {
             if ops
@@ -1609,13 +1605,12 @@ fn binohash_analysis(bytes: &[u8], ops: &[ScriptOp]) -> Option<BinohashAnalysis>
             }
             if !hash_to_sig {
                 for reach in 1..=BINOHASH_PUZZLE_REACH {
-                    if let Some(target) = ops.get(index + reach) {
-                        if is_exact_op(target, OP_CHECKSIG)
-                            || is_exact_op(target, OP_CHECKSIGVERIFY)
-                        {
-                            hash_to_sig = true;
-                            break;
-                        }
+                    if let Some(target) = ops.get(index + reach)
+                        && (is_exact_op(target, OP_CHECKSIG)
+                            || is_exact_op(target, OP_CHECKSIGVERIFY))
+                    {
+                        hash_to_sig = true;
+                        break;
                     }
                 }
             }
@@ -1657,6 +1652,8 @@ fn binohash_analysis(bytes: &[u8], ops: &[ScriptOp]) -> Option<BinohashAnalysis>
             let masked = masked_pqb_sha256(bytes);
             variant = if masked == PQB_V1_MASKED_SHA256 {
                 BinohashVariant::PqbV1
+            } else if PQB_PRE_V1_MASKED.contains(&masked.as_str()) {
+                BinohashVariant::PqbPreV1
             } else {
                 BinohashVariant::Pqb
             };
@@ -1707,22 +1704,20 @@ fn find_pqsb_rounds(ops: &[ScriptOp]) -> Vec<PqsbRound> {
             && small_script_number(&ops[index + 4], 2).is_some()
             && is_exact_op(&ops[index + 5], OP_PICK)
             && is_exact_op(&ops[index + 6], OP_SIZE)
-            && size.is_some()
             && is_exact_op(&ops[index + 8], OP_EQUALVERIFY)
             && is_exact_op(&ops[index + 9], OP_OVER)
             && is_exact_op(&ops[index + 10], OP_CHECKSIGVERIFY)
             && is_exact_op(&ops[index + 11], OP_CODESEPARATOR)
             && is_exact_op(&ops[index + 12], OP_CHECKSIGVERIFY)
             && is_exact_op(&ops[index + 13], OP_CHECKSIGVERIFY)
+            && let Some(size) = size
         {
-            if let Some(size) = size {
-                rounds.push(PqsbRound {
-                    op_index: index,
-                    size,
-                });
-                index += PQSB_ROUND_LENGTH;
-                continue;
-            }
+            rounds.push(PqsbRound {
+                op_index: index,
+                size,
+            });
+            index += PQSB_ROUND_LENGTH;
+            continue;
         }
         index += 1;
     }
@@ -1862,7 +1857,7 @@ fn tapscript_leaf_hex(witness: &[String]) -> Option<&str> {
 }
 
 fn extract_last_push_hex(script_hex: &str) -> Option<String> {
-    if script_hex.len() < 2 || script_hex.len() % 2 != 0 {
+    if script_hex.len() < 2 || !script_hex.len().is_multiple_of(2) {
         return None;
     }
     let bytes = decode_hex(script_hex)?;
@@ -2005,7 +2000,7 @@ fn masked_pqb_sha256(bytes: &[u8]) -> String {
 }
 
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(text.len() / 2);
@@ -2070,7 +2065,7 @@ fn sha256(message: &[u8]) -> [u8; 32] {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
         for i in 0..16 {
             w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());

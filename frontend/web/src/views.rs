@@ -48,7 +48,7 @@ use crate::screens::{
     transaction_requests, tx_merkleblock_proof_request, tx_outspend_index_request, tx_raw_request,
     tx_status_request, txs_outspends_request,
 };
-use crate::search::{plan_search_for, search_links_for, search_loaded_for};
+use crate::search::{plan_search_for, plan_search_on, search_links_for, search_loaded_for};
 use crate::theme::{ACCENT, BACKGROUND, TEXT};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
@@ -119,7 +119,6 @@ fn Switcher() -> impl IntoView {
             {labels
                 .into_iter()
                 .map(|(id, label)| {
-                    let network = network;
                     view! {
                         <button
                             style=move || network_button_style(network.get() == id)
@@ -233,6 +232,7 @@ fn schedule_post(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn schedule_block(
     id: String,
     page_start: Option<u32>,
@@ -403,8 +403,13 @@ fn SearchBox() -> impl IntoView {
                 let text = draft.get_untracked();
                 query.set(text.clone());
                 parts.set(Vec::new());
-                let name = search_network_name(network.get_untracked());
-                if let Some(plan) = plan_search_for(&text, name) {
+                let current = network.get_untracked();
+                let plan = if current == Network::Liquid {
+                    plan_search_on(&text, true)
+                } else {
+                    plan_search_for(&text, search_network_name(current))
+                };
+                if let Some(plan) = plan {
                     for req in plan.requests {
                         schedule_row(req.path, parts, network);
                     }
@@ -452,12 +457,11 @@ pub fn looks_like_block_hash(value: &str) -> bool {
 }
 
 fn last_seen_txid(body: &str) -> Option<String> {
-    if let Ok(rows) = splora_frontend_shared::parse_address_txs_summary(body) {
-        if let Some(row) = rows.last() {
-            if !row.txid.is_empty() {
-                return Some(row.txid.clone());
-            }
-        }
+    if let Ok(rows) = splora_frontend_shared::parse_address_txs_summary(body)
+        && let Some(row) = rows.last()
+        && !row.txid.is_empty()
+    {
+        return Some(row.txid.clone());
     }
     parse_transactions_json(body)
         .ok()
@@ -1400,10 +1404,13 @@ fn AddressPage() -> impl IntoView {
                 schedule(req.path, mempool_body, network);
             } else if req.path == address_txs_path(&script) || req.path.ends_with("/txs") {
                 schedule(req.path, txs_body, network);
-            } else if req.path == address_path(&script) {
-                schedule(req.path, stats_body, network);
             } else {
-                schedule(req.path, stats_body, network);
+                let stats = address_path(&script);
+                if req.path == stats {
+                    schedule(stats, stats_body, network);
+                } else {
+                    schedule(req.path, stats_body, network);
+                }
             }
         }
         let summary = address_summary_request(&script);
@@ -2060,10 +2067,8 @@ fn asset_id_from_page_path(path: &str) -> Option<&str> {
     let path = path.trim_end_matches('/');
     let rest = if let Some(rest) = path.strip_prefix("/assets/asset/") {
         rest
-    } else if let Some(rest) = path.strip_prefix("/asset/") {
-        rest
     } else {
-        return None;
+        path.strip_prefix("/asset/")?
     };
     if rest.is_empty() || rest.contains('/') {
         None

@@ -190,10 +190,10 @@ fn push_text(out: &mut String, text: &str) {
 fn nested_string(value: &Value, key: &str) -> Option<String> {
     match value {
         Value::Object(map) => {
-            if let Some(Value::String(text)) = map.get(key) {
-                if !text.is_empty() {
-                    return Some(text.clone());
-                }
+            if let Some(Value::String(text)) = map.get(key)
+                && !text.is_empty()
+            {
+                return Some(text.clone());
             }
             map.values().find_map(|child| nested_string(child, key))
         }
