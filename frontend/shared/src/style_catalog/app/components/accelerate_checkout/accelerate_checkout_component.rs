@@ -42,11 +42,14 @@ static RULES: &[StyleRule] = &[
         selector_path: ".paymentMethod",
         properties: &[
             ("padding", "10px"),
+            ("border", "0"),
+            ("color", "inherit"),
+            ("font", "inherit"),
             ("background-color", "var(--secondary)"),
             ("border-radius", "10px"),
             ("cursor", "pointer"),
         ],
-        leptos_css: "padding: 10px; background-color: var(--secondary); border-radius: 10px; cursor: pointer;",
+        leptos_css: "padding: 10px; border: 0; color: inherit; font: inherit; background-color: var(--secondary); border-radius: 10px; cursor: pointer;",
         gpui: GpuiOutcome::Paint,
     },
     StyleRule {

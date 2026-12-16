@@ -30,12 +30,11 @@ pub fn paint_graphs_empty_child_redirects_to_mempool() -> &'static str {
         let opened = cx.open_window(options, |_window, cx| {
             cx.new(|_| GraphsEmptyChildRedirectView)
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless graphs empty child redirect window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless graphs empty child redirect window",
+        );
     });
     splora_frontend_shared::graphs_empty_child_redirects_to_mempool()
 }

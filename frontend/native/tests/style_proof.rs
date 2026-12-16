@@ -7,12 +7,10 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use splora_frontend_shared::style_proof::{
-    GpuiVerdict, ProofReport, UpstreamCss, push_selector_mismatches,
-};
 use splora_frontend_shared::style_rule::{GpuiOutcome, StyleRule};
 use splora_frontend_shared::style_scan::{ScanKind, ScannedRule};
 use splora_native::style_paint::{Display, Overflow, paint_rule};
+use splora_native::style_proof::{GpuiVerdict, ProofReport, UpstreamCss, push_selector_mismatches};
 
 #[test]
 fn style_proof_failures_are_empty() {
@@ -441,7 +439,7 @@ fn style_proof_consumer_prints_rules_checked_and_failures() {
     let rules = splora_frontend_shared::all_rules();
     assert_eq!(
         report.leptos_verdict,
-        splora_frontend_shared::style_proof::leptos_stylesheet_css(),
+        splora_native::style_proof::leptos_stylesheet_css(),
         "leptos verdict must be the stylesheet the page emits"
     );
     assert!(!report.leptos_verdict.trim().is_empty());
@@ -642,8 +640,8 @@ fn scanned_rule(selector_path: &str) -> ScannedRule {
 /// write a fresh `gpui::Style` field. A canonical string is not that field.
 #[test]
 fn font_weight_writes_style_font_weight_field() {
-    use splora_frontend_shared::style_proof::{SpecifiedStyle, write_specified_style};
     use splora_native::style_paint::Style;
+    use splora_native::style_proof::{SpecifiedStyle, write_specified_style};
 
     let style = match write_specified_style("font-weight", "700") {
         SpecifiedStyle::Written(style) => style,
@@ -714,17 +712,17 @@ fn font_weight_writes_style_font_weight_field() {
 }
 
 fn prove_style_catalog() -> ProofReport {
-    splora_frontend_shared::style_proof::prove_style_catalog(&upstream_css())
+    splora_native::style_proof::prove_style_catalog(&upstream_css())
 }
 
 fn prove_style_rules(rules: &[&StyleRule]) -> ProofReport {
     if rules.is_empty() {
-        return splora_frontend_shared::style_proof::prove_style_rules(
+        return splora_native::style_proof::prove_style_rules(
             rules,
             &UpstreamCss::NotCompared(String::new()),
         );
     }
-    splora_frontend_shared::style_proof::prove_style_rules(rules, &upstream_css())
+    splora_native::style_proof::prove_style_rules(rules, &upstream_css())
 }
 
 fn upstream_css() -> UpstreamCss {

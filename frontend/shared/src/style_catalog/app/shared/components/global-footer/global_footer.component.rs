@@ -8,8 +8,8 @@ static RULES: &[StyleRule] = &[
     StyleRule {
         source_path: "app/shared/components/global-footer/global-footer.component.scss",
         selector_path: "footer",
-        properties: &[("background-color", "var(--bg)"), ("margin-top", "30px")],
-        leptos_css: "background-color: var(--bg); margin-top: 30px;",
+        properties: &[("background-color", "var(--bg)"), ("margin-top", "20px")],
+        leptos_css: "background-color: var(--bg); margin-top: 20px;",
         gpui: GpuiOutcome::Paint,
     },
     StyleRule {

@@ -53,6 +53,7 @@ mod paths;
 mod pause_icon_updates;
 pub mod pools_pie_chart;
 mod pools_screen;
+mod post_quantum;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod rbf_page;
@@ -64,6 +65,7 @@ mod screen_text;
 mod show_invalid_error_unblinded_tx;
 mod style_catalog_fill;
 pub mod style_proof;
+pub mod style_proof_origin;
 pub mod style_rule;
 pub mod style_scan;
 mod suite;
@@ -226,6 +228,16 @@ pub use pause_icon_updates::{
 };
 pub use pools_pie_chart::shows_the_pools_pie_chart;
 pub use pools_screen::{PoolsScreen, pools_screen_after_pools_control};
+pub use post_quantum::{
+    PostQuantumScheme, PqbReuseWarning, PqsbParameter, ScriptHashPage, ScriptHashPreview,
+    SignatureInfo, asm_lock_markers, input_lock_label, input_unlock_markers,
+    is_short_nonce_der_sig, output_lock_label, post_quantum_scheme, pqb_reuse_count,
+    pqb_reuse_warning, pqb_v1_asm_lock_markers, pqsb_parameters, pqsb_unlock_markers,
+    pqsb_witness_unlock_markers, process_input_signatures, qsb_unlock_markers, script_hash_page,
+    script_hash_preview, transaction_displayed_signatures, transaction_list_lock_labels,
+    transaction_shows_signature_column,
+};
+pub use post_quantum::{is_pqb_v1_script, script_hash_hex};
 pub use rbf_mobile_details::mobile_rbf_replacement_alert;
 pub use rbf_mobile_tracker::mobile_rbf_tracker_alert;
 pub use rbf_page::{RbfPageInitial, RbfSocketTrees, rbf_page_initial, rbf_socket_trees};
@@ -246,17 +258,20 @@ pub use screen_text::{
 pub use show_invalid_error_unblinded_tx::show_invalid_error_unblinded_tx;
 pub use suite::{
     AddressTxList, AdjacentBlocks, BLOCK_TX_PAGE_LEN, BlockOpen, BlockTxPage, ConfirmedBlockLink,
-    HomeView, MempoolStatus, PrefixLookup, SharedCase, TransactionView, address_tx_list,
-    address_view_path, adjacent_blocks, block_details_open, block_open, block_open_from_height,
-    block_pages_differ, block_tx_page, block_tx_page_path, home_view, indexer_path_is_plain,
-    liquid_rows_painted, next_block_tx_path, prefix_hits, prefix_lookup, recent_capped,
-    recent_unconfirmed, recent_while_paused, recent_with_arrival, shared_cases,
-    status_from_mempool, transaction_view,
+    HomeView, MempoolStatus, PrefixLookup, SearchAddressMatch, SharedCase, TransactionView,
+    address_tx_list, address_view_path, adjacent_blocks, block_details_open, block_open,
+    block_open_from_height, block_pages_differ, block_tx_page, block_tx_page_path, home_view,
+    indexer_path_is_plain, liquid_rows_painted, next_block_tx_path, prefix_hits, prefix_lookup,
+    recent_capped, recent_unconfirmed, recent_while_paused, recent_with_arrival,
+    search_address_match, shared_cases, status_from_mempool, transaction_view,
 };
 pub use theme_option_label::theme_option_label;
 pub use theme_preference_storage::theme_preference_storage;
 pub use timezone_option_label::timezone_option_label;
-pub use transaction_list_over_time::updates_the_transaction_list_over_time;
+pub use transaction_list_over_time::{
+    RecoveredLists, block_and_transaction_lists_recover_after_a_failed_request,
+    updates_the_transaction_list_over_time,
+};
 pub use unavailable::route_availability;
 pub use unblinded_tx::{
     FirstUnblindedVout, SecondUnblindedVout, show_first_unblinded_vout, show_second_unblinded_vout,

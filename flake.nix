@@ -3,14 +3,31 @@
   description = "splora: Surmount production Bitcoin and Liquid indexer appliance";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Pin input URLs to full revs (surmount-server determinate-nix style).
+    # nixos-unstable 39b5f66b5e5b20ccd09f8bb68dfb44126068fe94, read 2026-12-15
+    # (commit date 2026-12-13). Subject: kanidm_1_10: remove EOL release
+    # (#601934). Do not float nixos-unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/39b5f66b5e5b20ccd09f8bb68dfb44126068fe94";
+
+    # rust-overlay e26da0b6ef2c5113ebfbfb137d1df67d9804a19b, read 2026-12-15
+    # (commit date 2026-12-15). Subject: manifest: update.
+    # Confirmed manifests/stable/1.100.1.nix exists on this rev
+    # (`v="1.100.1"`). Do not float master.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay";
+      url = "github:oxalica/rust-overlay/e26da0b6ef2c5113ebfbfb137d1df67d9804a19b";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    crane.url = "github:ipetkov/crane";
+
+    # Crane 5b11710bb76ad7a97764dc630775a89d34d8c019, read 2026-12-15
+    # (commit date 2026-12-01). Subject: chore(deps): bump
+    # github/codeql-action/upload-sarif from 4.39.1 to 4.39.5 (#1103).
+    crane.url = "github:ipetkov/crane/5b11710bb76ad7a97764dc630775a89d34d8c019";
+
+    # Blockstream Liquid asset registry data only.
+    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-15
+    # (commit date 2026-12-06). Subject: add asset 6194b7f0...
     asset-registry = {
-      url = "github:Blockstream/asset_registry_db";
+      url = "github:Blockstream/asset_registry_db/9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24";
       flake = false;
     };
   };
@@ -62,9 +79,12 @@
           # Crane must not copy it: after vendor, cargo would still query
           # index.crates.menhera.org. Keep Cargo.lock.
           # cleanCargoSource omits flake.nix, nix/module.nix, and
-          # rust-toolchain that src/config.rs tests include_str. Compose
-          # filterCargoSources from the unfiltered tree so those stay in
-          # src without pulling the Menhera rewrite.
+          # rust-toolchain.toml that src/config.rs tests include_str. Do not
+          # require the deleted rust-toolchain basename. filterCargoSources
+          # also drops SECURITY.md (not .rs/.toml); tests/security_policy.rs
+          # path-exists it at the repo root, so keep that basename.
+          # Compose filterCargoSources from the unfiltered tree so those
+          # stay in src without pulling the Menhera rewrite.
           src = lib.cleanSourceWith {
             src = lib.cleanSource ./.;
             filter =
@@ -77,7 +97,8 @@
                   parent == ".cargo" && (base == "config.toml" || base == "config");
                 isIncludeStrPackaging =
                   base == "flake.nix"
-                  || base == "rust-toolchain"
+                  || base == "rust-toolchain.toml"
+                  || base == "SECURITY.md"
                   || (parent == "nix" && base == "module.nix");
               in
               !isMenheraCargoConfig
@@ -167,9 +188,40 @@
               partitionType = "count";
             }
           );
+
+          # Crane toolchain is rust-overlay stable 1.100.1. rustc-wrapper
+          # must stay unset (no RUSTC_WRAPPER, rustc path is not
+          # nixpkgs rustc-wrapper).
+          craneToolchainVersions =
+            pkgs.runCommand "splora-crane-toolchain-1-100-1"
+              {
+                nativeBuildInputs = [ rustToolchain ];
+              }
+              ''
+                set -eu
+                rustc --version | grep -F 'rustc 1.100.1'
+                cargo --version | grep -F 'cargo 1.100.1'
+                test -z "''${RUSTC_WRAPPER-}"
+                case "$(command -v rustc)" in
+                  *rustc-wrapper*)
+                    echo "rustc is rustc-wrapper: $(command -v rustc)" >&2
+                    exit 1
+                    ;;
+                esac
+                mkdir "$out"
+                rustc --version > "$out/rustc"
+                cargo --version > "$out/cargo"
+              '';
         in
         {
-          inherit splora splora-liquid splora-http nextest useSystemRocksdb;
+          inherit
+            splora
+            splora-liquid
+            splora-http
+            nextest
+            useSystemRocksdb
+            craneToolchainVersions
+            ;
         };
     in
     {
@@ -443,6 +495,7 @@
           inherit nixosRemoteJsonrpcImport;
           inherit rocksdbMoldLink;
           inherit getExeMainProgram;
+          inherit (built) craneToolchainVersions;
         }
       );
 

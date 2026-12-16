@@ -7,7 +7,7 @@
 //! `::before`, `::after`, keyframes, animation, hover, media, or custom-property field.
 //! `Position` is only `Relative` or `Absolute`.
 
-use splora_frontend_shared::style_proof::{
+use crate::style_proof::{
     SpecifiedStyle, selector_feature_tokens, token_blocks_resting_paint, write_specified_style,
 };
 use splora_frontend_shared::style_rule::{GpuiOutcome, StyleRule};

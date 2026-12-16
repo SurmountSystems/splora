@@ -183,7 +183,7 @@ pub fn paint_updates_the_transaction_list_over_time(
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| TransactionListView {
                 first_txids: first_txids_view,
                 later_txids: later_txids_view,
@@ -192,13 +192,8 @@ pub fn paint_updates_the_transaction_list_over_time(
                 first_slots: first_slots_view,
                 later_slots: later_slots_view,
             })
-        })
-        .expect("headless transaction list window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(cx, opened, "headless transaction list window");
     });
     let (first_visible_text, first_row_heights) =
         read_laid_out("first batch", &first_text, &first_slots);

@@ -140,19 +140,14 @@ pub fn paint_loads_the_blocks_page() -> LoadsTheBlocksPagePaint {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| BlocksPageView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless blocks page window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(cx, opened, "headless blocks page window");
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     LoadsTheBlocksPagePaint {

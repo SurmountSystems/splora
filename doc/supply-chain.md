@@ -10,18 +10,20 @@ Cargo source rewrite, not through a laptop-only user config.
    project file edit. It is not git.
 3. Workspace [`.cargo/config.toml`](../.cargo/config.toml) rewrites `crates-io`
    to the Menhera cooldown sparse index:
-   [sparse+https://index.crates.menhera.org/7d/](https://index.crates.menhera.org/7d/)
-   (accessed: 2026-08-28). Laptop `cargo` in this workspace uses that rewrite.
-   Do not delete that file.
+   [sparse+https://index.crates.menhera.org/3d/](https://index.crates.menhera.org/3d/)
+   (accessed: 2026-12-15). Laptop `cargo` in this workspace uses that rewrite.
+   Keep `replace-with = "menhera-cooldown"`. Do not delete that file. Do
+   not copy crates.io trees into git.
 4. Crane `src` is `lib.cleanSource` plus `craneLib.filterCargoSources`,
-   plus `flake.nix`, `nix/module.nix`, and `rust-toolchain` so
-   `src/config.rs` tests can `include_str!` those files. It still omits
+   plus `flake.nix`, `nix/module.nix`, and `rust-toolchain.toml` so
+   `src/config.rs` tests can `include_str!` those files. Do not require
+   the deleted `rust-toolchain` filename. It still omits
    `.cargo/config.toml`. `Cargo.lock` stays. After vendor,
    `buildDepsOnly`, `buildPackage`, and nextest pass `--offline --locked`.
 
 Nix crane builds vendor crate sources from `Cargo.lock` and must not query
-[index.crates.menhera.org](https://index.crates.menhera.org/7d/)
-(accessed: 2026-08-28). The Menhera rewrite is for laptop `cargo` only. A
+[index.crates.menhera.org](https://index.crates.menhera.org/3d/)
+(accessed: 2026-12-15). The Menhera rewrite is for laptop `cargo` only. A
 prior `splora-deps` failure on nixbuilder was `Could not resolve host:
 index.crates.menhera.org` after vendor succeeded, because that workspace
 config was inside crane `src`.
@@ -30,10 +32,43 @@ Nix flakes only see git-tracked files. Agents do not stage. 2026-09-09
 `just check-remote` evaluated this flake. Untracked paths did not block
 that run.
 
-The committed window is **7 days**. A crate version must have been on crates.io
+The committed window is **3 days**. A crate version must have been on crates.io
 for at least that long before Menhera serves it. This host’s user cargo config
 may still mention a 10-day rewrite. The repository file wins inside this
 workspace.
+
+## Paste ignore and native TEMPORARY ignores (2026-12-15)
+
+Root `cargo audit` and root `cargo-deny` ignore **only**
+[RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436)
+(`paste` 1.0.15 is unmaintained and has no patched release). Hunter
+approved this paste ignore on 2026-12-15. Leptos still depends on
+`paste`; see
+[leptos-rs/leptos#3685](https://github.com/leptos-rs/leptos/issues/3685)
+(accessed: 2026-12-15). Do not put ttf-parser or zbus 5 TEMPORARY ids
+in root `.cargo/audit.toml` or root `cargo-deny.toml`.
+
+Native TEMPORARY ttf-parser and zbus 5 trio ignores live **only** in
+`frontend/native`. On disk they are in both
+`frontend/native/.cargo/audit.toml` and
+`frontend/native/cargo-deny.toml`. Those comments use the word
+TEMPORARY. Hunter dated them 2026-12-15. Remove when gpui drops the
+parent crate. Native also ignores `RUSTSEC-2024-0436` there as
+TEMPORARY (paste unmaintained; also reached via `gpui` 0.3.0).
+
+- `RUSTSEC-2026-0192` (`ttf-parser` ^0.25). Native comments name parent
+  `gpui` 0.3.0 (audit also names `gpui_renderer_wgpu` via fontdb).
+- `RUSTSEC-2026-0370` (`zvariant`, zbus 5)
+- `RUSTSEC-2026-0371` (`zbus_names`, zbus 5)
+- `RUSTSEC-2026-0372` (`zvariant_derive`, zbus 5)
+
+Native cargo-deny comments name the zbus 5 parent as
+`gpui_platform_linux` 0.3.0 (oo7 + ashpd). Native audit comments name
+the same parent via ashpd 0.13.13 and accesskit_unix (oo7 0.7.3 pulls
+ashpd 0.14.3 / zbus 6 on the same Linux backend).
+`frontend/native/Cargo.toml` pins crates.io `gpui = "0.3.0"` and
+`gpui_platform` 0.3.0 (not package-rename `gpui-pre`). That is the
+living pin. `frontend/native/cargo-deny.toml` is on disk.
 
 ## cargo-deny bans
 
@@ -42,7 +77,7 @@ workspace.
 - Unknown registries are denied. The allow list is the crates.io index URL
   that lockfiles still record after the rewrite
   (`registry+https://github.com/rust-lang/crates.io-index`). Fetch still uses
-  the Menhera 7-day sparse index via [`.cargo/config.toml`](../.cargo/config.toml).
+  the Menhera 3-day sparse index via [`.cargo/config.toml`](../.cargo/config.toml).
   Do not list the Menhera sparse URL as an extra `allow-registry`; cargo-deny
   would report it as unused.
 - Unknown git sources are denied. `allow-git` is empty. The old
@@ -309,16 +344,16 @@ error stack unless a later audit fails closed on it.
 
 On 2026-10-26, `.cargo/audit.toml` does not ignore RUSTSEC-2026-0382 or RUSTSEC-2026-0381, because the native GUI reaches certificate verification through ureq, and the Operator has not approved an acceptance reason. Waiting does not clear them. Vendoring is not used. A crates.io fetch that skips the Menhera delay is not used. Installed cargo-audit 0.22.1 stores ignore ids only, so an ignore is not recorded here. [RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382) (accessed: 2026-10-26) is rustls-webpki 0.103.15. The Menhera index (`sparse+https://index.crates.menhera.org/7d/`, registry `menhera-cooldown`) lists 0.103.15 and 0.104.0-alpha.7. It does not list 0.103.16 or 0.104.0-alpha.8. 0.104.0-alpha.7 is outside the advisory fix range `>=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8`. [RUSTSEC-2026-0381](https://rustsec.org/advisories/RUSTSEC-2026-0381) (accessed: 2026-10-26) is webpki-roots 0.25.4. The advisory fix is `>=1.0.10`. The installed electrum-client 0.25.1 manifest requires webpki-roots version 0.25, which does not include 1.0.10. The Menhera probe did not attempt that resolve. Menhera cargo info could not find electrum-client 0.25.2. Yanked checks stay on. Unsound and notice warnings stay visible. Unmaintained warnings may remain.
 
-On 2026-11-22, `.cargo/audit.toml` ignores seven unmaintained advisories that have no patched release inside the current requirements. cargo-audit 0.22.1 stores advisory ids only. The reasons are the comments in that file and this paragraph. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543) (accessed: 2026-11-22) is chrono 0.4.45. Every chrono release is unmaintained. `stderrlog` stays `0.6.0` because `src/config.rs` uses `Timestamp::Millisecond`, and that feature depends on chrono. `gpui-pre` 0.3.5 also depends on chrono. [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436) (accessed: 2026-11-22) is paste 1.0.15. `leptos` stays `=0.8.20`. `gpui-pre` 0.3.5 reaches paste through rav1e and metal. [RUSTSEC-2026-0206](https://rustsec.org/advisories/RUSTSEC-2026-0206) (accessed: 2026-11-22) is rustybuzz 0.20.1, and [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192) (accessed: 2026-11-22) is ttf-parser 0.25.1. Both are reached only through `gpui-pre` 0.3.5. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370), [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371), and [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) (accessed: 2026-11-22) are zvariant 5.15.1, zbus_names 4.3.5, and zvariant_derive 5.15.1. Those crates moved into zbus 6. The locked zbus is 5.19.0 via `gpui-pre` 0.3.5. Widening that stack to zbus 6 would be a new major, which this pass does not do. RUSTSEC-2026-0382 and RUSTSEC-2026-0381 stay unignored.
+On 2026-11-22, `.cargo/audit.toml` ignores seven unmaintained advisories that have no patched release inside the current requirements. cargo-audit 0.22.1 stores advisory ids only. The reasons are the comments in that file and this paragraph. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543) (accessed: 2026-11-22) is chrono 0.4.45. Every chrono release is unmaintained. `stderrlog` stays `0.6.0` because `src/config.rs` uses `Timestamp::Millisecond`, and that feature depends on chrono. That day's native parent `gpui-pre` 0.3.5 also depended on chrono. [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436) (accessed: 2026-11-22) is paste 1.0.15. `leptos` stays `=0.8.20`. That day's `gpui-pre` 0.3.5 reached paste through rav1e and metal. [RUSTSEC-2026-0206](https://rustsec.org/advisories/RUSTSEC-2026-0206) (accessed: 2026-11-22) is rustybuzz 0.20.1, and [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192) (accessed: 2026-11-22) is ttf-parser 0.25.1. That day both were reached only through `gpui-pre` 0.3.5. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370), [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371), and [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) (accessed: 2026-11-22) are zvariant 5.15.1, zbus_names 4.3.5, and zvariant_derive 5.15.1. Those crates moved into zbus 6. That day's locked zbus was 5.19.0 via `gpui-pre` 0.3.5. Widening that stack to zbus 6 would be a new major, which this pass does not do. RUSTSEC-2026-0382 and RUSTSEC-2026-0381 stay unignored. That day's parent name `gpui-pre` 0.3.5 is not the living pin. `frontend/native/Cargo.toml` now pins crates.io `gpui = "0.3.0"` (not package-rename `gpui-pre`).
 
-On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. The only lockfile edge to heapless 0.8.0 is faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). The Menhera index cache lists only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. Root `Cargo.toml` depends on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. `frontend/web` and `frontend/native` pin nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. These binaries do not call the unsound heapless 0.8 APIs. The crate stays in the lockfile because Cargo records the cfg-gated dependency, and cargo-audit reports the locked package. Native also locks heapless 0.9.4 through gpui-pre. That copy is on the patched line. No `Cargo.toml` or `Cargo.lock` change. `just check-remote` was not re-run for this exception.
+On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. The only lockfile edge to heapless 0.8.0 is faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). The Menhera index cache lists only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. Root `Cargo.toml` depends on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. `frontend/web` and `frontend/native` pin nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. These binaries do not call the unsound heapless 0.8 APIs. The crate stays in the lockfile because Cargo records the cfg-gated dependency, and cargo-audit reports the locked package. That day's native lock also had heapless 0.9.4 through `gpui-pre`. The living native pin is crates.io `gpui` 0.3.0. That heapless 0.9.4 copy is on the patched line. No `Cargo.toml` or `Cargo.lock` change. `just check-remote` was not re-run for this exception.
 
 On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) (accessed: 2026-11-22). That advisory is a stack overflow in `url::Url::origin` and `url::quirks::origin` when a `blob:` URL nests another `blob:` URL, for `url` 2.5.8 and earlier. The patched release is `>=2.5.9`. Root `Cargo.toml` requires `url = "2.5.8"`, which Cargo treats as `>=2.5.8, <3.0.0`, so 2.5.9 is inside that requirement. `frontend/native/Cargo.toml` pins `url = "=2.5.8"`, which does not include 2.5.9. A lockfile-only update cannot pass that exact pin, and widening it would not resolve while the index lacks 2.5.9. `cargo update -p url` in the repo root locked 0 packages and exited 0. The live Menhera 3-day sparse index at `https://index.crates.menhera.org/3d/3/u/url` lists 2.5.0 through 2.5.8 and does not list 2.5.9. This repo's `.cargo/config.toml` replaces crates.io with that 3-day index. Fetching crates.io to skip the cooldown is not used. This tree's own Rust sources do not call `url::Url::origin` or `url::quirks::origin`. `frontend/native/src/signer.rs` calls `url::Url::parse` and passes the value to nostr `HttpData::new`. `frontend/web/src/browser.rs` calls `window.location().origin()`, which is the browser location API, not the `url` crate. The ignore stays until 2.5.9 is on the Menhera 3-day index and a lockfile update can take it without a major bump.
 
 ## How to add a crate
 
-1. Pick a version that is at least 7 days old on crates.io so the Menhera
-   7-day index can serve it.
+1. Pick a version that is at least 3 days old on crates.io so the Menhera
+   3-day index can serve it.
 2. Add it to `Cargo.toml`.
 3. Run `cargo update -p <crate>` (or `cargo update` when the resolver must
    retie several packages). That refreshes `Cargo.lock`.
@@ -328,7 +363,10 @@ On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0592](https://rust
    an explicit exception. Do not fetch crates.io directly to skip the Menhera
    wait.
 
-Do not vendor crates into this tree as a long-term fix.
+Do not vendor crates into this tree as a long-term fix. Do not copy
+crates.io trees into git. Keep `.cargo/config.toml` `replace-with =
+"menhera-cooldown"`. Extra-disk omits that file so extra-disk cargo uses
+crates.io.
 
 `url` 2.5 pulls `idna` 1.x. That crate’s default Unicode backend is
 `idna_adapter` 1.2 plus ICU4X 2.3. This tree pins `idna = "=1.0.3"` and
@@ -350,7 +388,7 @@ runs `readelf -d` and requires `NEEDED librocksdb` on `splora` and
 `gcc: error: unrecognized command-line option '-fuse-ld=/nix/store/.../mold-unwrapped-wrapper-2.42.0/bin/mold'`
 
 That is history. Do not restore that gcc plus mold flag. Crane `src`
-unions `flake.nix`, `nix/module.nix`, and `rust-toolchain` onto
+unions `flake.nix`, `nix/module.nix`, and `rust-toolchain.toml` onto
 `filterCargoSources` and still omits `.cargo/config.toml`. After vendor,
 builds pass `--offline --locked`. That nextest include_str miss is not
 leftover. It is not a Menhera DNS miss.

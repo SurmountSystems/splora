@@ -277,6 +277,226 @@ pub fn parse_address_utxos(body: &str) -> Result<Vec<Utxo>, ParseError> {
         .collect())
 }
 
+fn output_belongs_to_address(
+    address: Option<&str>,
+    output: Option<&crate::wire::TxOutput>,
+) -> bool {
+    let Some(output) = output else {
+        return false;
+    };
+    match address {
+        Some(address) => output.script_pubkey_address.as_deref() == Some(address),
+        None => false,
+    }
+}
+
+fn add_optional_sum(sum: &mut Option<u64>, value: Option<u64>) {
+    if let (Some(total), Some(delta)) = (sum.as_mut(), value) {
+        *total = total.saturating_add(delta);
+    }
+}
+
+fn sub_optional_sum(sum: &mut Option<u64>, value: Option<u64>) {
+    if let (Some(total), Some(delta)) = (sum.as_mut(), value) {
+        *total = total.saturating_sub(delta);
+    }
+}
+
+fn fund_txo(stats: &mut crate::wire::ScriptStats, value: Option<u64>) {
+    stats.funded_txo_count = stats.funded_txo_count.saturating_add(1);
+    add_optional_sum(&mut stats.funded_txo_sum, value);
+}
+
+fn unfund_txo(stats: &mut crate::wire::ScriptStats, value: Option<u64>) {
+    stats.funded_txo_count = stats.funded_txo_count.saturating_sub(1);
+    sub_optional_sum(&mut stats.funded_txo_sum, value);
+}
+
+fn spend_txo(stats: &mut crate::wire::ScriptStats, value: Option<u64>) {
+    stats.spent_txo_count = stats.spent_txo_count.saturating_add(1);
+    add_optional_sum(&mut stats.spent_txo_sum, value);
+}
+
+fn unspend_txo(stats: &mut crate::wire::ScriptStats, value: Option<u64>) {
+    stats.spent_txo_count = stats.spent_txo_count.saturating_sub(1);
+    sub_optional_sum(&mut stats.spent_txo_sum, value);
+}
+
+fn mempool_add_tx(
+    address: Option<&str>,
+    stats: &mut crate::wire::ScriptStats,
+    tx: &crate::wire::Transaction,
+) {
+    for vin in &tx.vin {
+        if output_belongs_to_address(address, vin.prevout.as_ref()) {
+            spend_txo(stats, vin.prevout.as_ref().and_then(|output| output.value));
+        }
+    }
+    for vout in &tx.vout {
+        if output_belongs_to_address(address, Some(vout)) {
+            fund_txo(stats, vout.value);
+        }
+    }
+    stats.tx_count = stats.tx_count.saturating_add(1);
+}
+
+fn mempool_remove_tx(
+    address: Option<&str>,
+    stats: &mut crate::wire::ScriptStats,
+    tx: &crate::wire::Transaction,
+) {
+    for vin in &tx.vin {
+        if output_belongs_to_address(address, vin.prevout.as_ref()) {
+            unspend_txo(stats, vin.prevout.as_ref().and_then(|output| output.value));
+        }
+    }
+    for vout in &tx.vout {
+        if output_belongs_to_address(address, Some(vout)) {
+            unfund_txo(stats, vout.value);
+        }
+    }
+    stats.tx_count = stats.tx_count.saturating_sub(1);
+}
+
+fn wire_utxo(
+    txid: String,
+    vout: u32,
+    value: Option<u64>,
+    status: crate::wire::TxStatus,
+) -> crate::wire::Utxo {
+    crate::wire::Utxo {
+        txid,
+        vout,
+        status,
+        value,
+        valuecommitment: None,
+        asset: None,
+        assetcommitment: None,
+        nonce: None,
+        noncecommitment: None,
+        surjection_proof: None,
+        range_proof: None,
+    }
+}
+
+fn remove_utxo(utxos: &mut Vec<crate::wire::Utxo>, txid: &str, vout: u32) {
+    if let Some(index) = utxos
+        .iter()
+        .position(|utxo| utxo.txid == txid && utxo.vout == vout)
+    {
+        utxos.remove(index);
+    }
+}
+
+fn add_loaded_transaction(
+    address: Option<&str>,
+    loaded: &mut Vec<crate::wire::Transaction>,
+    utxos: &mut Vec<crate::wire::Utxo>,
+    tx: &crate::wire::Transaction,
+) -> bool {
+    if loaded.iter().any(|row| row.txid == tx.txid) {
+        return false;
+    }
+    loaded.insert(0, tx.clone());
+    for vin in &tx.vin {
+        remove_utxo(utxos, &vin.txid, vin.vout);
+    }
+    let status = tx.status.clone().unwrap_or(crate::wire::TxStatus {
+        confirmed: false,
+        block_height: None,
+        block_hash: None,
+        block_time: None,
+    });
+    for (index, vout) in tx.vout.iter().enumerate() {
+        if output_belongs_to_address(address, Some(vout)) {
+            utxos.push(wire_utxo(
+                tx.txid.clone(),
+                index as u32,
+                vout.value,
+                status.clone(),
+            ));
+        }
+    }
+    true
+}
+
+fn remove_loaded_transaction(
+    address: Option<&str>,
+    loaded: &mut Vec<crate::wire::Transaction>,
+    utxos: &mut Vec<crate::wire::Utxo>,
+    tx: &crate::wire::Transaction,
+) -> bool {
+    let Some(index) = loaded.iter().position(|row| row.txid == tx.txid) else {
+        return false;
+    };
+    loaded.remove(index);
+    for vin in &tx.vin {
+        if output_belongs_to_address(address, vin.prevout.as_ref()) {
+            let value = vin.prevout.as_ref().and_then(|output| output.value);
+            utxos.push(wire_utxo(
+                vin.txid.clone(),
+                vin.vout,
+                value,
+                crate::wire::TxStatus {
+                    confirmed: true,
+                    block_height: None,
+                    block_hash: None,
+                    block_time: None,
+                },
+            ));
+        }
+    }
+    for (vout_index, vout) in tx.vout.iter().enumerate() {
+        if output_belongs_to_address(address, Some(vout)) {
+            remove_utxo(utxos, &tx.txid, vout_index as u32);
+        }
+    }
+    true
+}
+
+/// Removals run first so an RBF replacement does not restore a spent input.
+/// Mempool totals drop a removed transaction even when it is not in `loaded`.
+pub fn apply_address_mempool_replacements(
+    stats: &crate::wire::AddressStats,
+    utxos: &[crate::wire::Utxo],
+    loaded: &[crate::wire::Transaction],
+    removed: &[crate::wire::Transaction],
+    mempool: &[crate::wire::Transaction],
+) -> (
+    crate::wire::AddressStats,
+    Vec<crate::wire::Utxo>,
+    Vec<crate::wire::Transaction>,
+) {
+    let mut next = stats.clone();
+    let mut next_utxos = utxos.to_vec();
+    let mut next_loaded = loaded.to_vec();
+    let address = next.address.clone();
+    for tx in removed {
+        remove_loaded_transaction(address.as_deref(), &mut next_loaded, &mut next_utxos, tx);
+        mempool_remove_tx(address.as_deref(), &mut next.mempool_stats, tx);
+    }
+    for tx in mempool {
+        if add_loaded_transaction(address.as_deref(), &mut next_loaded, &mut next_utxos, tx) {
+            mempool_add_tx(address.as_deref(), &mut next.mempool_stats, tx);
+        }
+    }
+    (next, next_utxos, next_loaded)
+}
+
+impl crate::wire::AddressStats {
+    /// Removals run first so an RBF replacement does not restore a spent input.
+    /// Mempool totals drop a removed transaction even when it is not in `loaded`.
+    pub fn after_mempool_replacements(
+        &self,
+        utxos: &[crate::wire::Utxo],
+        loaded: &[crate::wire::Transaction],
+        removed: &[crate::wire::Transaction],
+        mempool: &[crate::wire::Transaction],
+    ) -> (Self, Vec<crate::wire::Utxo>, Vec<crate::wire::Transaction>) {
+        apply_address_mempool_replacements(self, utxos, loaded, removed, mempool)
+    }
+}
+
 pub fn parse_mempool_recent(body: &str) -> Result<Vec<RecentTx>, ParseError> {
     let raw: Vec<RecentJson> = serde_json::from_str(body)?;
     Ok(raw

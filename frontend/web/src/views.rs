@@ -48,7 +48,7 @@ use crate::screens::{
     transaction_requests, tx_merkleblock_proof_request, tx_outspend_index_request, tx_raw_request,
     tx_status_request, txs_outspends_request,
 };
-use crate::search::{plan_search_on, search_links_markup, search_loaded_markup};
+use crate::search::{plan_search_for, search_links_for, search_loaded_for};
 use crate::theme::{ACCENT, BACKGROUND, TEXT};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
@@ -376,6 +376,16 @@ fn load_entered(
     }
 }
 
+fn search_network_name(network: Network) -> &'static str {
+    match network {
+        Network::Mainnet => "mainnet",
+        Network::Testnet3 => "testnet",
+        Network::Testnet4 => "testnet4",
+        Network::Mutinynet => "signet",
+        Network::Liquid => "liquid",
+    }
+}
+
 #[component]
 fn SearchBox() -> impl IntoView {
     let network = use_context::<RwSignal<Network>>().expect("network");
@@ -393,8 +403,8 @@ fn SearchBox() -> impl IntoView {
                 let text = draft.get_untracked();
                 query.set(text.clone());
                 parts.set(Vec::new());
-                let liquid = network.get_untracked() == Network::Liquid;
-                if let Some(plan) = plan_search_on(&text, liquid) {
+                let name = search_network_name(network.get_untracked());
+                if let Some(plan) = plan_search_for(&text, name) {
                     for req in plan.requests {
                         schedule_row(req.path, parts, network);
                     }
@@ -403,11 +413,13 @@ fn SearchBox() -> impl IntoView {
         >
             "Search"
         </button>
-        <div inner_html=move || search_links_markup(&query.get())></div>
         <div inner_html=move || {
-            search_loaded_markup(
+            search_links_for(&query.get(), search_network_name(network.get()))
+        }></div>
+        <div inner_html=move || {
+            search_loaded_for(
                 &query.get(),
-                network.get() == Network::Liquid,
+                search_network_name(network.get()),
                 &parts.get(),
             )
         }></div>

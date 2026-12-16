@@ -227,6 +227,41 @@ pub fn prefix_hits(typed: &str, body: &str) -> Result<Vec<String>, ParseError> {
         .collect())
 }
 
+/// Search-form address classification on one Bitcoin network.
+///
+/// Go to needs the regex plus a valid checksum and BIP-350 encoding on
+/// `network` (mempool `425a51a`). Enter needs only the regex: mempool
+/// `9394dd5` removed `isValidAddress` from `search()`, so an invalid
+/// checksum still navigates to `/address/{typed}`.
+/// A `bc1q` string shorter than a 42-character P2WPKH, or a `bc1p` string
+/// shorter than a 62-character P2TR, is not an address; web search folds it
+/// to GET /address-prefix/{lowercased}.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchAddressMatch {
+    pub offers_go_to: bool,
+    pub matches_address_shape: bool,
+    pub address_valid: bool,
+    pub other_networks: Vec<&'static str>,
+    pub enter_path: Option<String>,
+}
+
+pub fn search_address_match(typed: &str, network: &str) -> SearchAddressMatch {
+    let network = if network.is_empty() {
+        "mainnet"
+    } else {
+        network
+    };
+    let matches_address_shape = address_shape_matches(typed, network);
+    let address_valid = is_valid_address(typed, network);
+    SearchAddressMatch {
+        offers_go_to: matches_address_shape && address_valid,
+        matches_address_shape,
+        address_valid,
+        other_networks: find_other_networks(typed, network),
+        enter_path: matches_address_shape.then(|| address_path(typed)),
+    }
+}
+
 pub fn address_view_path(address: &str) -> String {
     address_path(address)
 }
@@ -424,4 +459,397 @@ pub fn status_from_mempool(body: &str) -> Result<MempoolStatus, ParseError> {
         vsize: summary.vsize,
         total_fee_sats: summary.total_fee,
     })
+}
+
+const SEARCH_NETWORKS: &[&str] = &[
+    "mainnet",
+    "testnet4",
+    "testnet",
+    "signet",
+    "regtest",
+    "liquid",
+    "liquidtestnet",
+];
+
+const BASE58_ALPHABET: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BECH32_ALPHABET: &[u8] = b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+fn find_other_networks(typed: &str, skip: &str) -> Vec<&'static str> {
+    SEARCH_NETWORKS
+        .iter()
+        .copied()
+        .filter(|network| *network != skip && address_shape_matches(typed, network))
+        .collect()
+}
+
+fn address_shape_matches(typed: &str, network: &str) -> bool {
+    let bytes = typed.as_bytes();
+    if pubkey_shape(bytes) {
+        return true;
+    }
+    match network {
+        "mainnet" => mainnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"bc1", b"BC1"),
+        "testnet" | "testnet4" | "signet" => {
+            testnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"tb1", b"TB1")
+        }
+        "regtest" => testnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"bcrt1", b"BCRT1"),
+        "liquid" => {
+            liquid_base58_shape(bytes)
+                || bech32_hrp_shape(bytes, b"ex1", b"EX1")
+                || bech32_hrp_shape(bytes, b"lq1", b"LQ1")
+        }
+        "liquidtestnet" => {
+            liquid_testnet_base58_shape(bytes)
+                || bech32_hrp_shape(bytes, b"tex1", b"TEX1")
+                || bech32_hrp_shape(bytes, b"tlq1", b"TLQ1")
+        }
+        _ => false,
+    }
+}
+
+fn pubkey_shape(bytes: &[u8]) -> bool {
+    let hex = bytes.iter().all(|b| b.is_ascii_hexdigit());
+    (bytes.len() == 130 && bytes.starts_with(b"04") && hex)
+        || (bytes.len() == 66 && (bytes.starts_with(b"02") || bytes.starts_with(b"03")) && hex)
+}
+
+fn is_base58_byte(b: u8) -> bool {
+    BASE58_ALPHABET.contains(&b)
+}
+
+fn mainnet_base58_shape(bytes: &[u8]) -> bool {
+    matches!(bytes.first(), Some(b'1' | b'3'))
+        && (27..=34).contains(&bytes.len())
+        && bytes.iter().all(|b| is_base58_byte(*b))
+}
+
+fn testnet_base58_shape(bytes: &[u8]) -> bool {
+    matches!(bytes.first(), Some(b'm' | b'n' | b'2'))
+        && (34..=35).contains(&bytes.len())
+        && bytes.iter().all(|b| is_base58_byte(*b))
+}
+
+fn liquid_base58_shape(bytes: &[u8]) -> bool {
+    let all_b58 = bytes.iter().all(|b| is_base58_byte(*b));
+    (bytes.len() == 34 && matches!(bytes.first(), Some(b'G' | b'H' | b'P' | b'Q')) && all_b58)
+        || (bytes.len() == 80
+            && bytes.first() == Some(&b'V')
+            && matches!(bytes.get(1), Some(b'T' | b'J'))
+            && all_b58)
+}
+
+fn liquid_testnet_base58_shape(bytes: &[u8]) -> bool {
+    let all_b58 = bytes.iter().all(|b| is_base58_byte(*b));
+    bytes.len() == 34 && matches!(bytes.first(), Some(b'8' | b'9')) && all_b58
+}
+
+fn bech32_hrp_shape(bytes: &[u8], lower_hrp: &[u8], upper_hrp: &[u8]) -> bool {
+    let rest_ok = if bytes.starts_with(lower_hrp) {
+        let rest = &bytes[lower_hrp.len()..];
+        (6..=100).contains(&rest.len()) && rest.iter().all(|b| is_bech32_lower(*b))
+    } else if bytes.starts_with(upper_hrp) {
+        let rest = &bytes[upper_hrp.len()..];
+        (6..=100).contains(&rest.len()) && rest.iter().all(|b| is_bech32_upper(*b))
+    } else {
+        false
+    };
+    rest_ok && !is_short_bc1_witness_prefix(bytes)
+}
+
+/// Mempool's address regex is `bc1` plus 6..=100 bech32 chars, which treats
+/// `bc1qexample` as an address. Explorer search folds a `bc1q` string shorter
+/// than 42 characters, or a `bc1p` string shorter than 62, to a prefix lookup.
+fn is_short_bc1_witness_prefix(bytes: &[u8]) -> bool {
+    if bytes.len() < 4 {
+        return false;
+    }
+    let prefix = [
+        bytes[0].to_ascii_lowercase(),
+        bytes[1].to_ascii_lowercase(),
+        bytes[2].to_ascii_lowercase(),
+        bytes[3].to_ascii_lowercase(),
+    ];
+    match &prefix {
+        b"bc1q" => bytes.len() < 42,
+        b"bc1p" => bytes.len() < 62,
+        _ => false,
+    }
+}
+
+fn is_bech32_lower(b: u8) -> bool {
+    matches!(b, b'a' | b'c'..=b'h' | b'j'..=b'n' | b'p'..=b'z' | b'0' | b'2'..=b'9')
+}
+
+fn is_bech32_upper(b: u8) -> bool {
+    matches!(b, b'A' | b'C'..=b'H' | b'J'..=b'N' | b'P'..=b'Z' | b'0' | b'2'..=b'9')
+}
+
+fn is_testnet_like(network: &str) -> bool {
+    matches!(network, "testnet" | "testnet4" | "signet")
+}
+
+fn is_valid_address(address: &str, network: &str) -> bool {
+    if !matches!(network, "" | "mainnet" | "testnet" | "testnet4" | "signet")
+        || address.starts_with('0')
+    {
+        return true;
+    }
+    let hrp = if is_testnet_like(network) {
+        "tb1"
+    } else {
+        "bc1"
+    };
+    if address.to_ascii_lowercase().starts_with(hrp) {
+        let uniform_case =
+            address == address.to_ascii_lowercase() || address == address.to_ascii_uppercase();
+        return uniform_case && bech32_witness_valid(address, network);
+    }
+    base58_spk_valid(address, network)
+}
+
+fn bech32_witness_valid(address: &str, network: &str) -> bool {
+    let Some((prefix, program, encoding)) = decode_bech32_program(address) else {
+        return false;
+    };
+    let expected = if is_testnet_like(network) { "tb" } else { "bc" };
+    if prefix != expected {
+        return false;
+    }
+    match encoding {
+        Bech32Encoding::Bech32 => program.version == 0 && matches!(program.bytes.len(), 20 | 32),
+        Bech32Encoding::Bech32m => {
+            program.version >= 1 && {
+                let opcode = u32::from(program.version).saturating_add(0x50);
+                opcode <= 0x60 && (2..=40).contains(&program.bytes.len())
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bech32Encoding {
+    Bech32,
+    Bech32m,
+}
+
+struct WitnessProgram {
+    version: u8,
+    bytes: Vec<u8>,
+}
+
+fn decode_bech32_program(address: &str) -> Option<(String, WitnessProgram, Bech32Encoding)> {
+    let (prefix, payload, encoding) = bech32_decode(address)?;
+    let (version, rest) = payload.split_first()?;
+    let bytes = convert_bits(rest, 5, 8, false)?;
+    Some((
+        prefix,
+        WitnessProgram {
+            version: *version,
+            bytes,
+        },
+        encoding,
+    ))
+}
+
+fn bech32_decode(address: &str) -> Option<(String, Vec<u8>, Bech32Encoding)> {
+    let normalized = address.to_ascii_lowercase();
+    let separator = normalized.rfind('1')?;
+    if separator == 0 {
+        return None;
+    }
+    let prefix = normalized[..separator].to_string();
+    let encoded = &normalized[separator + 1..];
+    if encoded.len() < 6 {
+        return None;
+    }
+    let mut words = Vec::with_capacity(encoded.len());
+    for ch in encoded.bytes() {
+        let value = BECH32_ALPHABET.iter().position(|&b| b == ch)?;
+        words.push(value as u8);
+    }
+    let polymod = bech32_polymod(&prefix, &words);
+    let encoding = match polymod {
+        1 => Bech32Encoding::Bech32,
+        0x2bc830a3 => Bech32Encoding::Bech32m,
+        _ => return None,
+    };
+    let payload_len = words.len().checked_sub(6)?;
+    Some((prefix, words[..payload_len].to_vec(), encoding))
+}
+
+fn bech32_polymod(prefix: &str, words: &[u8]) -> u32 {
+    let mut chk = prefix_chk(prefix);
+    for &word in words {
+        chk = polymod_step(chk) ^ u32::from(word);
+    }
+    chk
+}
+
+fn polymod_step(pre: u32) -> u32 {
+    const GENERATORS: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    let b = pre >> 25;
+    ((pre & 0x1ffffff) << 5)
+        ^ ((if b & 1 != 0 { GENERATORS[0] } else { 0 })
+            ^ (if b & 2 != 0 { GENERATORS[1] } else { 0 })
+            ^ (if b & 4 != 0 { GENERATORS[2] } else { 0 })
+            ^ (if b & 8 != 0 { GENERATORS[3] } else { 0 })
+            ^ (if b & 16 != 0 { GENERATORS[4] } else { 0 }))
+}
+
+fn prefix_chk(prefix: &str) -> u32 {
+    let mut chk = 1;
+    for c in prefix.bytes() {
+        chk = polymod_step(chk) ^ u32::from(c >> 5);
+    }
+    chk = polymod_step(chk);
+    for c in prefix.bytes() {
+        chk = polymod_step(chk) ^ u32::from(c & 0x1f);
+    }
+    chk
+}
+
+fn convert_bits(data: &[u8], from_bits: u32, to_bits: u32, pad: bool) -> Option<Vec<u8>> {
+    let mut acc = 0u32;
+    let mut bits = 0u32;
+    let mut ret = Vec::new();
+    let max_v = (1u32 << to_bits) - 1;
+    for &value in data {
+        if u32::from(value) >> from_bits != 0 {
+            return None;
+        }
+        acc = (acc << from_bits) | u32::from(value);
+        bits += from_bits;
+        while bits >= to_bits {
+            bits -= to_bits;
+            ret.push(((acc >> bits) & max_v) as u8);
+        }
+    }
+    if pad {
+        if bits > 0 {
+            ret.push(((acc << (to_bits - bits)) & max_v) as u8);
+        }
+    } else if bits >= from_bits || ((acc << (to_bits - bits)) & max_v) != 0 {
+        return None;
+    }
+    Some(ret)
+}
+
+fn base58_spk_valid(address: &str, network: &str) -> bool {
+    let Some(decoded) = base58_decode(address) else {
+        return false;
+    };
+    if decoded.len() != 25 {
+        return false;
+    }
+    let version = decoded[0];
+    let payload = &decoded[1..21];
+    let checksum = &decoded[21..25];
+    let mut versioned = Vec::with_capacity(21);
+    versioned.push(version);
+    versioned.extend_from_slice(payload);
+    let hash1 = sha256(&versioned);
+    let hash2 = sha256(&hash1);
+    if checksum != &hash2[..4] {
+        return false;
+    }
+    let p2pkh = if is_testnet_like(network) { 0x6f } else { 0x00 };
+    let p2sh = if is_testnet_like(network) { 0xc4 } else { 0x05 };
+    version == p2pkh || version == p2sh
+}
+
+fn base58_decode(address: &str) -> Option<Vec<u8>> {
+    let mut acc = vec![0u8];
+    for ch in address.bytes() {
+        let value = BASE58_ALPHABET.iter().position(|&b| b == ch)? as u16;
+        let mut carry = value;
+        for byte in acc.iter_mut().rev() {
+            let n = u16::from(*byte) * 58 + carry;
+            *byte = (n & 0xff) as u8;
+            carry = n >> 8;
+        }
+        while carry > 0 {
+            acc.insert(0, (carry & 0xff) as u8);
+            carry >>= 8;
+        }
+    }
+    let pad = address.bytes().take_while(|&b| b == b'1').count();
+    let start = acc.iter().position(|&b| b != 0).unwrap_or(acc.len());
+    let mut out = vec![0u8; pad];
+    out.extend_from_slice(&acc[start..]);
+    Some(out)
+}
+
+fn sha256(message: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
+        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
+        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
+        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
+        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
+        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let bit_len = (message.len() as u64).saturating_mul(8);
+    let mut padded = message.to_vec();
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
+            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let temp1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = [0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    out
 }

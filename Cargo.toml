@@ -63,7 +63,7 @@ base64 = "0.23"
 # wincode is a direct dep: src/util/bincode_util.rs names `wincode::config`.
 serde-wincode = "0.1.2"
 wincode = "0.6.3"
-bitcoin = { version = "0.32.102", features = [ "serde" ] }
+bitcoin = { version = "0.32.103", features = [ "serde" ] }
 clap = { version = "4.6", features = ["cargo"] }
 crossbeam-channel = "0.5.17"
 dirs = "7.0.0"
@@ -78,12 +78,12 @@ libc = "0.2"
 # 0.4.35 dropped default std. set_boxed_logger needs alloc (via std).
 log = { version = "0.4.34", features = ["std"] }
 socket2 = { version = "0.6", features = ["all"] }
-# 0.45.5 through 0.45.7 are yanked on Menhera 3d. 0.45.8 and 0.45.9 are unyanked.
-# Exact 0.45.9 so cargo update --aggressive cannot float to a 1d-only line.
-nostr = { version = "=0.45.9", default-features = false, features = ["std", "os-rng", "nip98"] }
-# 8.x uses bitflags 2 and mio 1. 7.x pulled unmaintained `instant`
-# (RUSTSEC-2024-0384) via notify-types 1.
-notify = "8.2"
+nostr = { version = "0.45.11", default-features = false, features = ["std", "os-rng", "nip98"] }
+# 2.1.0 keeps heapless 0.9.4 optional. Pin so heapless 0.8.0 leaves the graph.
+faster-hex = "=2.1.0"
+# 9.x MSRV 1.91. Splora uses recommended_watcher, RecursiveMode::NonRecursive,
+# EventKind. 7.x pulled unmaintained `instant` (RUSTSEC-2024-0384).
+notify = "9"
 num_cpus = "1.17.0"
 page_size = "0.6.0"
 # Text exposition only. Default `protobuf` pulled protobuf 2.28.0 (RUSTSEC-2024-0437).
@@ -91,9 +91,9 @@ prometheus = { version = "0.14.0", default-features = false }
 ppp = "2.3.0"
 rayon = "1.12.0"
 rocksdb = "0.24.0"
-serde = "1.0.229"
-serde_derive = "1.0.229"
-serde_json = "1.0.154"
+serde = "1.0.230"
+serde_derive = "1.0.230"
+serde_json = "1.0.157"
 sha2 = "0.11.1"
 signal-hook = "0.4"
 # stderrlog 0.6.0 pulls unmaintained chrono (RUSTSEC-2026-0543). Logging is
@@ -156,7 +156,7 @@ hyperlocal = { version = "0.9.1", default-features = false, features = ["client"
 # Extra-disk generate-lockfile uses crates.io this pass.
 pin-project-lite = "^0.2.6"
 # gpui-pre 0.3.5 needs ^0.1.40. h3 0.0.8 needs ^0.1.40. Do not pin 0.1.35.
-tracing = "0.1.40"
+tracing = "0.1.45"
 # 0.21 already speaks http 1. Keep it; tungstenite rand 0.8 skip may remain.
 tokio-tungstenite = "0.30"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

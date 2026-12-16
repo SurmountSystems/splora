@@ -228,7 +228,8 @@ pub use screens::{
     txs_outspends_request,
 };
 pub use search::{
-    SearchPlan, address_prefix_markup, plan_search, plan_search_on, search_links_markup,
+    SearchPlan, address_prefix_markup, plan_search, plan_search_for, plan_search_on,
+    search_links_for, search_links_from_hrefs, search_links_markup, search_loaded_for,
     search_loaded_markup, search_result_markup,
 };
 pub use show_empty_unblinded_tx::show_empty_unblinded_tx_markup;

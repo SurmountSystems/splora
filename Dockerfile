@@ -1,4 +1,6 @@
-FROM debian:bookworm-slim AS base
+# debian:bookworm-slim index digest from docker-library/repo-info
+# https://github.com/docker-library/repo-info/blob/master/repos/debian/remote/bookworm-slim.md
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS base
 
 ENV CARGO_NET_GIT_FETCH_WITH_CLI=true
 
@@ -13,7 +15,7 @@ ENV RUSTUP_HOME=/rust
 ENV CARGO_HOME=/cargo 
 ENV PATH=/cargo/bin:/rust/bin:$PATH
 
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
 
 WORKDIR /build
 COPY . .

@@ -1,8 +1,8 @@
-//! The search control trims the query and classifies it as a block height when every character is an ASCII digit, including height 0 and a 64-digit id, as a transaction href, a block href, and the scripthash reads GET /scripthash/{hex}, GET /scripthash/{hex}/txs, GET /scripthash/{hex}/utxo, and GET /scripthash/{hex}/txs/mempool when the query is exactly 64 hex digits that are not all digits, as an address when it starts with bc1, tb1, bcrt1, lq1, ex1, or ert1 in any case, except a bc1q string shorter than 42 characters or a bc1p string shorter than 62 characters, which is an address prefix folded to ASCII lowercase, or is a base58 string of length 26 through 90 starting with 1, 3, m, n, or 2, and otherwise as an address prefix of 1 to 64 characters with no page href when it has no slash, question mark, hash, space, or control character. A bc1 prefix is ASCII lowercase. Any other prefix keeps the typed case. Empty input and anything else are not a search. Mainnet search does not request /asset/.
+//! The search control trims the query and classifies it as a block height when every character is an ASCII digit, including height 0 and a 64-digit id, as a transaction href, a block href, and the scripthash reads GET /scripthash/{hex}, GET /scripthash/{hex}/txs, GET /scripthash/{hex}/utxo, and GET /scripthash/{hex}/txs/mempool when the query is exactly 64 hex digits that are not all digits, as an address GET /address/{typed} when Shared search_address_match reports address shape, with a Go-to href only when the checksum is valid, as an address prefix folded to ASCII lowercase when it is a bc1q string shorter than 42 characters or a bc1p string shorter than 62 characters, and otherwise as an address prefix of 1 to 64 characters with no page href when it has no slash, question mark, hash, space, or control character. A bc1 prefix is ASCII lowercase. Any other prefix keeps the typed case. Empty input and anything else are not a search. Mainnet search does not request /asset/.
 
 use splora_web::{
-    IndexerRequest, SearchPlan, address_prefix_markup, plan_search, search_links_markup,
-    search_result_markup,
+    IndexerRequest, SearchPlan, address_prefix_markup, plan_search, search_links_from_hrefs,
+    search_links_markup, search_result_markup,
 };
 
 fn assert_one_get(plan: &SearchPlan, path: &str) {
@@ -126,28 +126,53 @@ fn bc1_address_opens_the_address_page() {
     let upper_plan = plan_search(&upper).expect("upper full address");
     assert_eq!(upper_plan.hrefs, vec![format!("/address/{upper}")]);
     assert_one_get(&upper_plan, &format!("/address/{upper}"));
+}
 
-    // Full pay-to-witness-script-hash is 62 characters and still opens the address page.
+#[test]
+fn invalid_bc1q_all_q_has_no_go_to_href() {
     let script = format!("bc1q{}", "q".repeat(58));
     assert_eq!(script.chars().count(), 62);
-    let plan = plan_search(&script).expect("full bc1q script address");
-    assert_eq!(plan.hrefs, vec![format!("/address/{script}")]);
+    let plan = plan_search(&script).expect("62-char bc1q");
+    assert_eq!(plan.hrefs, Vec::<String>::new());
+    assert!(
+        !plan
+            .hrefs
+            .iter()
+            .any(|href| href == &format!("/address/{script}")),
+        "invalid checksum must not offer Go-to: {:?}",
+        plan.hrefs
+    );
+    assert_eq!(search_links_markup(&script), "");
     assert_one_get(&plan, &format!("/address/{script}"));
     assert!(!plan.requests[0].path.contains("address-prefix"));
 }
 
 #[test]
-fn bech32_family_prefixes_are_addresses_in_any_case() {
+fn bech32_family_prefixes_have_no_go_to_href() {
     for prefix in [
         "bc1", "tb1", "bcrt1", "lq1", "ex1", "ert1", "BC1", "Tb1", "BCRT1",
     ] {
         let plan = plan_search(prefix).expect(prefix);
-        assert_eq!(plan.hrefs, vec![format!("/address/{prefix}")], "{prefix}");
-        assert_one_get(&plan, &format!("/address/{prefix}"));
+        assert_eq!(plan.hrefs, Vec::<String>::new(), "{prefix}");
         assert!(
-            !plan.requests[0].path.contains("address-prefix"),
-            "{prefix} is an address, not a prefix lookup"
+            !plan
+                .hrefs
+                .iter()
+                .any(|href| href == &format!("/address/{prefix}")),
+            "{prefix} must not offer Go-to /address/{prefix}: {:?}",
+            plan.hrefs
         );
+        assert!(
+            !search_links_markup(prefix).contains(&format!("href=\"/address/{prefix}\"")),
+            "{prefix}"
+        );
+        let folded = prefix.to_ascii_lowercase();
+        let expected = if folded.starts_with("bc1") {
+            format!("/address-prefix/{folded}")
+        } else {
+            format!("/address-prefix/{prefix}")
+        };
+        assert_one_get(&plan, &expected);
     }
 }
 
@@ -188,21 +213,46 @@ fn base58_address_opens_the_address_page() {
 }
 
 #[test]
-fn base58_length_boundaries_choose_address_or_prefix() {
-    let address = format!("1{}", "A".repeat(25));
-    let plan = plan_search(&address).expect("26 base58 chars");
-    assert_eq!(plan.hrefs, vec![format!("/address/{address}")]);
-    assert_one_get(&plan, &format!("/address/{address}"));
+fn base58_length_boundaries_hide_invalid_checksum_go_to() {
+    let invalid = format!("1{}", "A".repeat(25));
+    assert_eq!(invalid.chars().count(), 26);
+    let plan = plan_search(&invalid).expect("26 base58 chars");
+    assert_eq!(plan.hrefs, Vec::<String>::new());
+    assert!(
+        !plan
+            .hrefs
+            .iter()
+            .any(|href| href == &format!("/address/{invalid}")),
+        "invalid checksum must not offer Go-to /address/{invalid}: {:?}",
+        plan.hrefs
+    );
+    assert_eq!(search_links_markup(&invalid), "");
+    assert_one_get(&plan, &format!("/address-prefix/{invalid}"));
 
     let longest = format!("3{}", "A".repeat(89));
-    let plan = plan_search(&longest).expect("90 chars");
-    assert_eq!(plan.hrefs, vec![format!("/address/{longest}")]);
-    assert_one_get(&plan, &format!("/address/{longest}"));
+    assert_eq!(plan_search(&longest), None);
+    assert_eq!(search_links_markup(&longest), "");
+    assert!(!search_links_markup(&longest).contains(&format!("/address/{longest}")));
 
     let sixty_four_m = "m".repeat(64);
-    let plan = plan_search(&sixty_four_m).expect("64 m is base58, not hex");
-    assert_eq!(plan.hrefs, vec![format!("/address/{sixty_four_m}")]);
-    assert_one_get(&plan, &format!("/address/{sixty_four_m}"));
+    let plan = plan_search(&sixty_four_m).expect("64 m is a prefix on mainnet");
+    assert_eq!(plan.hrefs, Vec::<String>::new());
+    assert_one_get(&plan, &format!("/address-prefix/{sixty_four_m}"));
+    assert_eq!(search_links_markup(&sixty_four_m), "");
+
+    let thirty_four = format!("1{}", "A".repeat(33));
+    assert_eq!(thirty_four.chars().count(), 34);
+    let plan = plan_search(&thirty_four).expect("34 base58 chars");
+    assert_eq!(plan.hrefs, Vec::<String>::new());
+    assert_one_get(&plan, &format!("/address/{thirty_four}"));
+    assert_eq!(search_links_markup(&thirty_four), "");
+
+    let thirty_five = format!("1{}", "A".repeat(34));
+    assert_eq!(thirty_five.chars().count(), 35);
+    let plan = plan_search(&thirty_five).expect("35 is a prefix");
+    assert_eq!(plan.hrefs, Vec::<String>::new());
+    assert_one_get(&plan, &format!("/address-prefix/{thirty_five}"));
+    assert_eq!(search_links_markup(&thirty_five), "");
 
     let short = "1A1zP";
     let plan = plan_search(short).expect("short base58");
@@ -400,18 +450,48 @@ fn address_markup_escapes_html() {
 
 #[test]
 fn search_links_escape_special_characters() {
-    assert_eq!(
-        search_links_markup("bc1<a'>"),
-        "<a href=\"/address/bc1&lt;a&#39;&gt;\">/address/bc1&lt;a&#39;&gt;</a>"
+    assert_eq!(search_links_markup("bc1<a'>"), "");
+    let angle = plan_search("bc1<a'>").expect("bc1<a'> is a prefix, not Go-to");
+    assert!(
+        !angle.hrefs.iter().any(|href| href.contains("/address/bc1")),
+        "{:?}",
+        angle.hrefs
     );
-    let spaced = plan_search("bc1 foo").expect("bc1 still wins over the space");
-    assert_eq!(spaced.hrefs, vec!["/address/bc1 foo".to_string()]);
-    assert_one_get(&spaced, "/address/bc1 foo");
-    assert!(!spaced.requests[0].path.contains('%'));
-    assert_eq!(
-        search_links_markup("bc1 foo"),
-        "<a href=\"/address/bc1 foo\">/address/bc1 foo</a>"
+
+    assert_eq!(plan_search("bc1 foo"), None);
+    assert_eq!(search_links_markup("bc1 foo"), "");
+
+    let address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+    let links = search_links_markup(address);
+    assert!(
+        links.contains("<a href=") && links.contains(&format!("/address/{address}")),
+        "{links}"
     );
+    assert_eq!(
+        links,
+        format!("<a href=\"/address/{address}\">/address/{address}</a>")
+    );
+
+    // A checksummed address cannot contain `& < > " '`. Feed those chars as a
+    // plan href so the same html_escape still runs inside <a href="...">.
+    const HREF: &str = r#"/address/a&b<c>"d'e"#;
+    let escaped_links = search_links_from_hrefs([HREF]);
+    assert!(
+        escaped_links.contains("<a href=") && escaped_links.contains("</a>"),
+        "{escaped_links}"
+    );
+    assert!(escaped_links.contains("&amp;"), "{escaped_links}");
+    assert!(escaped_links.contains("&lt;"), "{escaped_links}");
+    assert!(escaped_links.contains("&gt;"), "{escaped_links}");
+    assert!(escaped_links.contains("&quot;"), "{escaped_links}");
+    assert!(escaped_links.contains("&#39;"), "{escaped_links}");
+    assert_eq!(
+        escaped_links,
+        "<a href=\"/address/a&amp;b&lt;c&gt;&quot;d&#39;e\">/address/a&amp;b&lt;c&gt;&quot;d&#39;e</a>"
+    );
+
+    const ESCAPE_QUERY: &str = r#"a&b<c>"d'e"#;
+    assert_eq!(search_links_markup(ESCAPE_QUERY), "");
 }
 
 /// A `bc1` prefix uses ASCII lowercase. A base58 prefix keeps the typed case.
@@ -439,7 +519,7 @@ fn bc1_prefix_folds_ascii_lowercase_base58_prefix_keeps_case() {
     assert!(!mixed.requests[0].path.contains('?'));
     assert!(!mixed.requests[0].path.contains('#'));
 
-    // Genesis is a full base58 address that `is_address` already accepts.
+    // Genesis is a full base58 address with a valid checksum, so Go-to is present.
     let genesis = "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa";
     let plan = plan_search(genesis).expect("genesis address");
     assert_eq!(plan.hrefs, vec![format!("/address/{genesis}")]);
@@ -452,7 +532,7 @@ fn bc1_prefix_folds_ascii_lowercase_base58_prefix_keeps_case() {
         plan.requests
     );
 
-    // Full bech32m (62 characters). `is_address` accepts it because it starts with bc1.
+    // Full bech32m (62 characters) with a valid checksum still opens the address page.
     let bech32m = "bc1pahzjr2vnfqnqwl0h8jps2aa4zqe29wqxn2nagvd5a2z982k7ttdq8ry370";
     let plan = plan_search(bech32m).expect("full bech32m address");
     assert_eq!(plan.hrefs, vec![format!("/address/{bech32m}")]);

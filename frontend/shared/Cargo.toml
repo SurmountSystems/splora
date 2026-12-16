@@ -10,17 +10,11 @@ description = "Path builders and JSON parsers for the indexer. Not the explorer 
 license = "MIT"
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # RFC 3339 unix formatting. Uses jiff. Not chrono.
 jiff = { version = "1", default-features = false, features = ["std"] }
 # Caret so extra-disk crates.io can unify with leptos 0.8.23 and h3
 # (0.2.17 or 0.2.18). Menhera 3d still yanks 0.2.11-0.2.18. Laptop
 # .cargo/config.toml keeps menhera. Extra-disk omits that file.
 pin-project-lite = "^0.2.6"
-# Shared exact-pins gpui-pre =0.3.5. Native must match that Style type.
-# Menhera also lists gpui-pre 0.3.15, and that line still depends on chrono.
-gpui = { package = "gpui-pre", version = "=0.3.5", default-features = false, features = ["x11"] }
-
-[dev-dependencies]
-splora-native = { path = "../native" }

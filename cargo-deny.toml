@@ -20,8 +20,13 @@ version = 2
 yanked = "deny"
 # Unmaintained rustsec rows that used to live here (clap 2 ansi_term/atty,
 # bincode 1.3.3, rustls-pemfile) left the Linux graph. RUSTSEC-2026-0258
-# is closed by hyper 1 / h2 0.4.19. ignore stays empty.
-ignore = []
+# is closed by hyper 1 / h2 0.4.19.
+ignore = [
+    # paste 1.0.15 is unmaintained and has no patched release.
+    # Hunter approved this ignore on 2026-12-15.
+    # See https://github.com/leptos-rs/leptos/issues/3685 (accessed: 2026-12-15).
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained; leptos still depends on it" },
+]
 
 [licenses]
 version = 2
@@ -38,6 +43,12 @@ allow = [
     "Zlib",
     "Unlicense",
     "CC0-1.0",
+    # libbz2-rs-sys
+    "bzip2-1.0.6",
+    # webpki-roots
+    "CDLA-Permissive-2.0",
+    # xxhash-rust
+    "BSL-1.0",
 ]
 # AGPL and SSPL are omitted on purpose. They would infect the binary.
 # GPL-2.0 / GPL-3.0 are omitted for the same reason.

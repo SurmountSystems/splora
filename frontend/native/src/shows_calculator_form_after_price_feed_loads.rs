@@ -142,19 +142,18 @@ pub fn paint_shows_calculator_form_after_price_feed_loads()
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| CalculatorFormAfterPriceFeedView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless calculator form after price feed window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless calculator form after price feed window",
+        );
     });
     let (form_row, row_heights) = read_laid_out(&texts, &slots);
     ShowsCalculatorFormAfterPriceFeedLoadsPaint {

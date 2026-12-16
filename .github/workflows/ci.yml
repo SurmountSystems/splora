@@ -17,6 +17,9 @@ jobs:
         uses: './.github/actions/ci-rust-setup'
         with:
           cache-name: dev
+      - name: Require rustc 1.100.1
+        run: |
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
       - run: cargo check --all-features
 
   fmt:
@@ -28,6 +31,9 @@ jobs:
         uses: './.github/actions/ci-rust-setup'
         with:
           components: rustfmt
+      - name: Require rustc 1.100.1
+        run: |
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
       - run: cargo fmt --all -- --check
 
   test:
@@ -39,6 +45,9 @@ jobs:
         uses: './.github/actions/ci-rust-setup'
         with:
           cache-name: test
+      - name: Require rustc 1.100.1
+        run: |
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
       - run: cargo test --lib --all-features
 
   compile-freebsd:
@@ -69,9 +78,14 @@ jobs:
           mv ./.cargohome/registry ~/.cargo/
           mv ./.cargohome/git ~/.cargo/
           rm -rf ./.cargohome
-          pkg install -y git rsync gmake llvm rust rocksdb cmake
+          pkg install -y git rsync gmake llvm curl rocksdb cmake
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.100.1
+          . "$HOME/.cargo/env"
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
 
         run: |
+          . "$HOME/.cargo/env"
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
           cargo check --no-default-features
           cargo check -F liquid
           cargo check -F electrum-discovery
@@ -103,5 +117,8 @@ jobs:
         with:
           cache-name: dev
           components: clippy
+      - name: Require rustc 1.100.1
+        run: |
+          rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
       - name: Clippy with Features = ${{ matrix.features }}
         run: cargo clippy ${{ matrix.features }} -- -D warnings

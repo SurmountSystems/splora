@@ -154,19 +154,18 @@ pub fn paint_loads_genesis_block_and_keypress_arrow_left() -> LoadsGenesisBlockA
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| GenesisBlockArrowLeftView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless genesis block arrow left window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless genesis block arrow left window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     LoadsGenesisBlockArrowLeftPaint {
