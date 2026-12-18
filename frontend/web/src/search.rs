@@ -1,32 +1,27 @@
 //! Search control. Turns one query into page links and indexer GETs.
+//!
+//! Address Go to, checksum, other-network, and Enter path come from Shared
+//! [`search_address_match`]. Prefix GETs come from Shared [`prefix_lookup`].
+//! Prefix JSON hits come from Shared [`prefix_hits`]. This module does not
+//! classify addresses or prefixes on its own.
 
 use serde_json::Value;
 use splora_frontend_shared::{
-    address_path, address_prefix_path, asset_path, asset_txs_path, block_height_path, block_path,
-    parse_address_prefix, parse_address_txs, scripthash_path, scripthash_txs_mempool_path,
-    scripthash_txs_path, scripthash_utxo_path, tx_path,
+    SearchAddressMatch, address_path, asset_path, asset_txs_path, block_height_path, block_path,
+    parse_address_prefix, parse_address_txs, prefix_hits, prefix_lookup, scripthash_path,
+    scripthash_txs_mempool_path, scripthash_txs_path, scripthash_utxo_path, search_address_match,
+    tx_path,
 };
 
 use crate::paths::IndexerRequest;
 use crate::rows::{address_rows_markup, asset_markup, scripthash_markup, tip_links_markup};
 
-/// Lowercase bech32 human-readable parts plus the separator `1`.
-const ADDRESS_STARTS: &[&str] = &["bc1", "tb1", "bcrt1", "lq1", "ex1", "ert1"];
-
-/// A mainnet taproot address is `bc1p` plus 58 characters (62 in total).
-const BECH32M_ADDRESS_LEN: usize = 62;
-
-/// Shortest mainnet bech32 v0 address: `bc1q` plus 38 characters (42 in total).
-const BECH32_ADDRESS_LEN: usize = 42;
-
-/// Bitcoin base58 alphabet. Excludes 0, O, I, and l.
-const BASE58: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchPlan {
     /// Page hrefs that already exist: /tx/{id}, /address/{addr}, /block/{hash}, /block-height/{height}.
+    /// Address Go to is only present when Shared [`SearchAddressMatch::offers_go_to`] is true.
     pub hrefs: Vec<String>,
-    /// Indexer GETs. A 64-hex id that is not all digits requests the scripthash stats, transactions, utxos, and mempool transactions. On liquid it also requests the asset and its transactions. An address prefix requests GET /address-prefix/{prefix}. A height requests GET /block-height/{height}. An address requests GET /address/{address}.
+    /// Indexer GETs. A 64-hex id that is not all digits requests the scripthash stats, transactions, utxos, and mempool transactions. On liquid it also requests the asset and its transactions. An address prefix requests GET /address-prefix/{prefix}. A height requests GET /block-height/{height}. An address requests GET /address/{address}, including when the checksum is invalid so Enter still navigates.
     pub requests: Vec<IndexerRequest>,
 }
 
@@ -34,11 +29,17 @@ pub struct SearchPlan {
 ///
 /// `None` means the query is empty or not a height, id, address, or prefix.
 pub fn plan_search(raw: &str) -> Option<SearchPlan> {
-    plan_search_on(raw, false)
+    plan_search_for(raw, "mainnet")
 }
 
-/// Same classification as [`plan_search`]. `liquid` adds the asset lookup for a 64-hex id.
+/// Same classification as [`plan_search`]. `liquid` adds the asset lookup for a 64-hex id
+/// and classifies addresses on the liquid network.
 pub fn plan_search_on(raw: &str, liquid: bool) -> Option<SearchPlan> {
+    plan_search_for(raw, if liquid { "liquid" } else { "mainnet" })
+}
+
+/// Same classification as [`plan_search`] on one Shared network name.
+pub fn plan_search_for(raw: &str, network: &str) -> Option<SearchPlan> {
     let query = raw.trim();
     if query.is_empty() {
         return None;
@@ -48,17 +49,19 @@ pub fn plan_search_on(raw: &str, liquid: bool) -> Option<SearchPlan> {
         return Some(height_plan(query));
     }
     if is_hex_64(query) {
-        return Some(hex_plan(query, liquid));
+        return Some(hex_plan(query, network == "liquid"));
     }
-    // A partial bc1q or bc1p string, in any case, is a prefix folded to lowercase.
-    // A full v0 address is 42 characters. A full bech32m address is 62.
-    if is_address(query) {
-        return Some(address_plan(query));
+    let matched = search_address_match(query, network);
+    if matched.matches_address_shape {
+        return Some(address_plan_from_match(&matched, query));
     }
-    if is_prefix(query) {
-        return Some(prefix_plan(query));
+    match prefix_lookup(query) {
+        Ok(lookup) => Some(SearchPlan {
+            hrefs: Vec::new(),
+            requests: vec![get(lookup.path)],
+        }),
+        Err(_) => None,
     }
-    None
 }
 
 /// HTML for address-prefix JSON (a JSON array of address strings) or the indexer sentence.
@@ -105,7 +108,7 @@ pub fn search_result_markup(query: &str, body: &str) -> String {
     for req in &plan.requests {
         if req.path.contains("/address-prefix/") {
             if !painted_prefix {
-                html.push_str(&address_prefix_markup(body));
+                html.push_str(&prefix_hits_markup(query, body));
                 painted_prefix = true;
             }
         } else if req.path.contains("/scripthash/")
@@ -131,7 +134,12 @@ pub fn search_result_markup(query: &str, body: &str) -> String {
 
 /// HTML for the bodies a search actually loaded. Mainnet skips asset parts.
 pub fn search_loaded_markup(query: &str, liquid: bool, parts: &[(String, String)]) -> String {
-    let Some(plan) = plan_search_on(query, liquid) else {
+    search_loaded_for(query, if liquid { "liquid" } else { "mainnet" }, parts)
+}
+
+/// Same as [`search_loaded_markup`] on one Shared network name.
+pub fn search_loaded_for(query: &str, network: &str, parts: &[(String, String)]) -> String {
+    let Some(plan) = plan_search_for(query, network) else {
         return String::new();
     };
     let mut html = String::new();
@@ -154,7 +162,7 @@ pub fn search_loaded_markup(query: &str, liquid: bool, parts: &[(String, String)
         } else if path.contains("/scripthash/") {
             html.push_str(&scripthash_markup(body));
         } else if path.contains("/address-prefix/") {
-            html.push_str(&address_prefix_markup(body));
+            html.push_str(&prefix_hits_markup(query, body));
         } else if path.starts_with("/address/") {
             html.push_str(&address_rows_markup(body, "", ""));
         } else {
@@ -162,6 +170,32 @@ pub fn search_loaded_markup(query: &str, liquid: bool, parts: &[(String, String)
         }
     }
     html
+}
+
+fn prefix_hits_markup(query: &str, body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some(html) = indexer_lines_markup(trimmed) {
+        return html;
+    }
+    if trimmed == "address search disabled" {
+        return notice(trimmed);
+    }
+    match prefix_hits(query.trim(), body) {
+        Ok(addresses) => {
+            if addresses.is_empty() {
+                return paragraph("empty", "There are no addresses.");
+            }
+            addresses
+                .into_iter()
+                .filter(|address| !address.is_empty())
+                .map(|address| address_anchor(&address))
+                .collect()
+        }
+        Err(_) => address_prefix_markup(body),
+    }
 }
 
 fn asset_tx_links(body: &str) -> String {
@@ -200,12 +234,27 @@ fn indexer_lines_markup(body: &str) -> Option<String> {
 
 /// HTML links from [`plan_search`], for the search control.
 pub fn search_links_markup(raw: &str) -> String {
-    let Some(plan) = plan_search(raw) else {
+    search_links_for(raw, "mainnet")
+}
+
+/// Same as [`search_links_markup`] on one Shared network name.
+pub fn search_links_for(raw: &str, network: &str) -> String {
+    let Some(plan) = plan_search_for(raw, network) else {
         return String::new();
     };
+    search_links_from_hrefs(&plan.hrefs)
+}
+
+/// Same `<a href>` construction and HTML escape as [`search_links_markup`].
+/// Tests feed hrefs that a valid-checksum address cannot contain (`& < > " '`).
+pub fn search_links_from_hrefs<I, S>(hrefs: I) -> String
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
     let mut markup = String::new();
-    for href in plan.hrefs {
-        let escaped = html_escape(&href);
+    for href in hrefs {
+        let escaped = html_escape(href.as_ref());
         markup.push_str(&format!("<a href=\"{escaped}\">{escaped}</a>"));
     }
     markup
@@ -240,25 +289,20 @@ fn hex_plan(hex: &str, liquid: bool) -> SearchPlan {
     }
 }
 
-fn address_plan(address: &str) -> SearchPlan {
-    let href = address_path(address);
+fn address_plan_from_match(matched: &SearchAddressMatch, typed: &str) -> SearchPlan {
+    // Go-to hrefs stay on Shared offers_go_to (valid checksum). Enter still
+    // GETs /address/{typed} when the regex matches, including a bad checksum.
+    let href = matched
+        .enter_path
+        .clone()
+        .unwrap_or_else(|| address_path(typed));
     SearchPlan {
-        hrefs: vec![href.clone()],
+        hrefs: if matched.offers_go_to {
+            vec![href.clone()]
+        } else {
+            Vec::new()
+        },
         requests: vec![get(href)],
-    }
-}
-
-fn prefix_plan(prefix: &str) -> SearchPlan {
-    // The address index stores mainnet bech32 prefixes in lowercase.
-    let folded = prefix.to_ascii_lowercase();
-    let requested = if folded.starts_with("bc1") {
-        folded.as_str()
-    } else {
-        prefix
-    };
-    SearchPlan {
-        hrefs: Vec::new(),
-        requests: vec![get(address_prefix_path(requested))],
     }
 }
 
@@ -275,53 +319,6 @@ fn is_ascii_digits(query: &str) -> bool {
 
 fn is_hex_64(query: &str) -> bool {
     query.len() == 64 && query.chars().all(|ch| ch.is_ascii_hexdigit())
-}
-
-fn is_address(query: &str) -> bool {
-    let lower = query.to_ascii_lowercase();
-    if ADDRESS_STARTS.iter().any(|start| lower.starts_with(start)) {
-        // Partial bc1p text is a prefix lookup. A full bech32m address still wins.
-        if lower.starts_with("bc1p")
-            && query.chars().count() < BECH32M_ADDRESS_LEN
-            && is_prefix(query)
-        {
-            return false;
-        }
-        // Partial bc1q text, any case, is the same kind of prefix.
-        // A full v0 address (42 characters, or a longer p2wsh) still wins.
-        if lower.starts_with("bc1q")
-            && query.chars().count() < BECH32_ADDRESS_LEN
-            && is_prefix(query)
-        {
-            return false;
-        }
-        return true;
-    }
-    is_base58_address(query)
-}
-
-fn is_base58_address(query: &str) -> bool {
-    let len = query.chars().count();
-    if !(26..=90).contains(&len) {
-        return false;
-    }
-    match query.chars().next() {
-        Some('1' | '3' | 'm' | 'n' | '2') => query.chars().all(is_base58),
-        _ => false,
-    }
-}
-
-fn is_base58(ch: char) -> bool {
-    BASE58.contains(ch)
-}
-
-fn is_prefix(query: &str) -> bool {
-    let len = query.chars().count();
-    (1..=64).contains(&len) && !query.chars().any(is_forbidden_in_prefix)
-}
-
-fn is_forbidden_in_prefix(ch: char) -> bool {
-    matches!(ch, '/' | '?' | '#' | ' ') || ch.is_control()
 }
 
 fn address_strings(body: &str) -> Option<Vec<String>> {

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Unlicense
+#
+# Native advisory ignores for crates.io gpui 0.3.0.
+# Paste RUSTSEC-2024-0436 is the owner-approved permanent paste ignore
+# (https://github.com/leptos-rs/leptos/issues/3685; Hunter 2026-12-15).
+# Each TEMPORARY line is dated Hunter 2026-12-15; remove when gpui drops the parent.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "owner-approved permanent paste ignore (dtolnay archived paste; https://github.com/leptos-rs/leptos/issues/3685; Hunter 2026-12-15). Not a gpui temporary." },
+    { id = "RUSTSEC-2026-0192", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; ttf-parser ^0.25 via gpui 0.3.0; https://github.com/harfbuzz/ttf-parser/issues/217" },
+    { id = "RUSTSEC-2026-0370", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+    { id = "RUSTSEC-2026-0371", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+    { id = "RUSTSEC-2026-0372", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+]

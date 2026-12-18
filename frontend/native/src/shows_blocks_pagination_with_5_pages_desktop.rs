@@ -86,15 +86,10 @@ pub fn paint_shows_blocks_pagination_with_5_pages_desktop(
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| BlockPaginationView { slots: slots_view })
-        })
-        .expect("headless block pagination window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(cx, opened, "headless block pagination window");
     });
     let mut child_widths = Vec::with_capacity(slots.len());
     let mut child_heights = Vec::with_capacity(slots.len());

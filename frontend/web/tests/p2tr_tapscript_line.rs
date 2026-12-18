@@ -99,7 +99,7 @@ fn v1_p2tr_input_paints_p2tr_tapscript_as_its_own_line() {
         "a v0_p2wsh prevout painted Previous output type V1_P2TR: {other}"
     );
 
-    let redeem = format!(r#","inner_redeemscript_asm":"OP_DUP OP_HASH160""#);
+    let redeem = r#","inner_redeemscript_asm":"OP_DUP OP_HASH160""#.to_string();
     let p2sh = paint(&tx(&prevout("p2sh"), "p2pkh", &redeem));
     assert!(
         !p2sh.lines().any(|line| line == LINE),

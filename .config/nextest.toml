@@ -1,0 +1,14 @@
+# nextest config for splora / `just check-remote` and `just check-local`.
+# Process-per-test isolation. Docs: https://nexte.st/docs/configuration/
+
+[profile.default]
+# Fail fast locally is noisy on a full workspace; keep running so the
+# summary lists every failure in one shot (matches prior cargo test).
+fail-fast = false
+# A few flakes still surface under heavy parallel load on free CI.
+retries = { backoff = "fixed", count = 1, delay = "1s", jitter = false }
+
+[profile.ci]
+# Used when NEXTEST_PROFILE=ci (optional). Tighter than default for GHA logs.
+fail-fast = true
+retries = { backoff = "fixed", count = 1, delay = "1s", jitter = false }

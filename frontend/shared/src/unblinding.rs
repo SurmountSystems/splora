@@ -19,7 +19,7 @@ pub fn unblinding_error_for_regular_tx(tx_hex: &str) -> Option<String> {
 
 fn decode_hex(tx_hex: &str) -> Option<Vec<u8>> {
     let bytes = tx_hex.as_bytes();
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 2);

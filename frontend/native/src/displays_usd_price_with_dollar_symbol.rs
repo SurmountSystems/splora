@@ -96,19 +96,14 @@ pub fn paint_displays_usd_price_with_dollar_symbol() -> String {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| UsdPriceSymbolView {
                 line,
                 text: text_view,
                 slot: slot_view,
             })
-        })
-        .expect("headless USD price symbol window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(cx, opened, "headless USD price symbol window");
     });
     let laid = text
         .borrow()

@@ -67,6 +67,19 @@ fn address_anchor(address: &str) -> String {
     format!("<a class=\"address\" href=\"/address/{escaped}\">{escaped}</a>")
 }
 
+fn scripthash_anchor(hash: &str) -> String {
+    let escaped = html_escape(hash);
+    format!("<a class=\"address\" href=\"/scripthash/{escaped}\">{escaped}</a>")
+}
+
+fn page_anchor(id: &str) -> String {
+    if crate::pqb::is_scripthash_page(id) {
+        scripthash_anchor(id)
+    } else {
+        address_anchor(id)
+    }
+}
+
 fn finite_rate(rate: Option<f64>) -> Option<String> {
     rate.filter(|rate| rate.is_finite())
         .map(|rate| format!("{}", rate))
@@ -683,6 +696,10 @@ fn output_party_at(
                 html_escape(address)
             ));
         }
+    } else if crate::pqb::is_pqb_v1_script(&output.script_pubkey)
+        && let Some(hash) = crate::pqb::script_hash_hex(&output.script_pubkey)
+    {
+        inner.push_str(&scripthash_anchor(&hash));
     }
     if output.script_pubkey_type == "op_return" {
         inner.push_str("<span class=\"scriptpubkey-type\">op_return</span>");
@@ -2420,9 +2437,7 @@ pub fn features_label_markup(body: &str, network: &str) -> String {
 fn output_total_words(tx: &Transaction) -> Option<String> {
     let mut sum: u128 = 0;
     for output in &tx.vout {
-        let Some(value) = output.value else {
-            return None;
-        };
+        let value = output.value?;
         sum += value as u128;
     }
     Some(format!("Output total {sum}"))
@@ -2765,10 +2780,10 @@ fn raw_octet_markup(
     if body.is_empty() {
         return String::new();
     }
-    if let Ok(text) = std::str::from_utf8(body) {
-        if let Some(notice) = raw_failure_notice(text) {
-            return notice;
-        }
+    if let Ok(text) = std::str::from_utf8(body)
+        && let Some(notice) = raw_failure_notice(text)
+    {
+        return notice;
     }
     match parse(body) {
         Ok(bytes) if !bytes.is_empty() => {
@@ -3853,10 +3868,10 @@ fn vin_vout_tables(vin_rows: &str, vout_rows: &str) -> String {
 fn asset_labels_from_tx(tx: &Transaction) -> String {
     let mut vin_rows = String::new();
     for input in &tx.vin {
-        if let Some(prevout) = input.prevout.as_ref() {
-            if let Some(cell) = output_asset_cell(prevout) {
-                vin_rows.push_str(&format!("<tr><td>{cell}</td></tr>"));
-            }
+        if let Some(prevout) = input.prevout.as_ref()
+            && let Some(cell) = output_asset_cell(prevout)
+        {
+            vin_rows.push_str(&format!("<tr><td>{cell}</td></tr>"));
         }
     }
     let mut vout_rows = String::new();
@@ -3998,7 +4013,7 @@ pub fn block_transactions_markup(block_json: &str, txs_json: &str, page: u32) ->
 }
 
 fn highlighted_address(address: &str, highlight: bool) -> String {
-    let anchor = address_anchor(address);
+    let anchor = page_anchor(address);
     if highlight {
         format!("<span class=\"highlight\">{anchor}</span>")
     } else {
@@ -4021,11 +4036,70 @@ fn probe_transaction(vin: Vec<TxInput>, vout: Vec<TxOutput>) -> Transaction {
     }
 }
 
+fn script_matches_scripthash(hash: &str, output: &TxOutput) -> bool {
+    if output.script_pubkey.eq_ignore_ascii_case(hash) {
+        return true;
+    }
+    crate::pqb::script_hash_hex(&output.script_pubkey)
+        .is_some_and(|got| got.eq_ignore_ascii_case(hash))
+}
+
 fn output_matches_page(address: &str, output: &TxOutput) -> bool {
+    if crate::pqb::is_scripthash_page(address) {
+        return script_matches_scripthash(address, output);
+    }
     let probe = probe_transaction(Vec::new(), vec![output.clone()]);
     splora_frontend_shared::highlight_counts(address, std::slice::from_ref(&probe))
         .first()
         .is_some_and(|count| count.outputs > 0)
+}
+
+fn scripthash_highlight_counts(
+    hash: &str,
+    txs: &[Transaction],
+) -> Vec<splora_frontend_shared::HighlightCount> {
+    txs.iter()
+        .map(|tx| splora_frontend_shared::HighlightCount {
+            inputs: tx
+                .vin
+                .iter()
+                .filter(|input| {
+                    input
+                        .prevout
+                        .as_ref()
+                        .is_some_and(|prevout| script_matches_scripthash(hash, prevout))
+                })
+                .count(),
+            outputs: tx
+                .vout
+                .iter()
+                .filter(|output| script_matches_scripthash(hash, output))
+                .count(),
+        })
+        .collect()
+}
+
+fn pqb_v1_labels_markup(hash: &str, txs: &[Transaction]) -> String {
+    if !crate::pqb::is_scripthash_page(hash) {
+        return String::new();
+    }
+    let found = txs.iter().any(|tx| {
+        tx.vout.iter().any(|output| {
+            script_matches_scripthash(hash, output)
+                && crate::pqb::is_pqb_v1_script(&output.script_pubkey)
+        }) || tx.vin.iter().any(|input| {
+            input.prevout.as_ref().is_some_and(|prevout| {
+                script_matches_scripthash(hash, prevout)
+                    && crate::pqb::is_pqb_v1_script(&prevout.script_pubkey)
+            })
+        })
+    });
+    if !found {
+        return String::new();
+    }
+    String::from(
+        "<table class=\"address-table\"><tbody><tr><td><app-address-labels><span class=\"badge rounded-pill bg-warning\">PQB v1</span></app-address-labels></td></tr></tbody></table>",
+    )
 }
 
 fn painted_output(output: &TxOutput, page: &str, highlight: bool) -> String {
@@ -4039,10 +4113,15 @@ fn painted_output(output: &TxOutput, page: &str, highlight: bool) -> String {
 }
 
 /// Inputs and outputs for the address page. `highlight_counts` decides `class="highlight"`.
+/// A 64-hex scripthash matches `sha256(scriptpubkey)` and paints `PQB v1` from that hex.
 pub fn address_highlight_markup(address: &str, txs_json: &str) -> String {
     let txs = txs_from(txs_json);
-    let counts = splora_frontend_shared::highlight_counts(address, &txs);
-    let mut out = String::new();
+    let counts = if crate::pqb::is_scripthash_page(address) {
+        scripthash_highlight_counts(address, &txs)
+    } else {
+        splora_frontend_shared::highlight_counts(address, &txs)
+    };
+    let mut out = pqb_v1_labels_markup(address, &txs);
     for (index, tx) in txs.iter().enumerate() {
         let inputs_allowed = counts.get(index).map(|count| count.inputs).unwrap_or(0);
         let outputs_allowed = counts.get(index).map(|count| count.outputs).unwrap_or(0);
@@ -4194,11 +4273,9 @@ pub fn block_details_markup(block_json: &str, open: bool) -> String {
     }
     // GPUI whole line. Closed details omit this line. A missing key stays off.
     let mut previous_line = String::new();
-    if open {
-        if let Some(previous) = nonempty(block.previous_block_hash.as_deref()) {
-            let previous = html_escape(previous);
-            previous_line = format!("\npreviousblockhash {previous}\n");
-        }
+    if open && let Some(previous) = nonempty(block.previous_block_hash.as_deref()) {
+        let previous = html_escape(previous);
+        previous_line = format!("\npreviousblockhash {previous}\n");
     }
     // GPUI whole line. Closed details omit this line. The raw integer stays.
     let median_line = if open {

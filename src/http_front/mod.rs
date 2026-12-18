@@ -400,12 +400,10 @@ async fn handle_h3_resolved(
     for (k, v) in resp.headers().iter() {
         builder = builder.header(k.as_str(), v.as_bytes());
     }
-    let out = resp
-        .into_body()
-        .collect()
-        .await
-        .map_err(|e| e.to_string())?
-        .to_bytes();
+    let out = match resp.into_body().collect().await {
+        Ok(c) => c.to_bytes(),
+        Err(_) => return Err("body collect failed".into()),
+    };
     let h3_resp = builder.body(()).map_err(|e| e.to_string())?;
     stream
         .send_response(h3_resp)
@@ -823,9 +821,8 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
         let acceptor = TlsAcceptor::from(server_cfg);
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
-            match acceptor.accept(stream).await {
-                Ok(_) => panic!("TLS 1.2 handshake must not succeed"),
-                Err(_) => {}
+            if acceptor.accept(stream).await.is_ok() {
+                panic!("TLS 1.2 handshake must not succeed");
             }
         });
 

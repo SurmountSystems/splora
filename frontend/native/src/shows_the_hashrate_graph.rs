@@ -28,12 +28,7 @@ pub fn paint_shows_the_hashrate_graph() -> &'static str {
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window, cx| cx.new(|_| HashrateGraphView));
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless hashrate graph window");
+        crate::open_headless::await_open_then_quit(cx, opened, "headless hashrate graph window");
     });
     splora_frontend_shared::shows_the_hashrate_graph()
 }

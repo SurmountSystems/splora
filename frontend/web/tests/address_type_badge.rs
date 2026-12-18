@@ -200,9 +200,7 @@ fn a_different_address_shape_does_not_paint_p2wpkh() {
     assert!(!p2tr_markup.contains(">P2SH<"), "{p2tr_markup}");
     assert_no_p2wpkh_badge(&format!("bc1q{}", "b".repeat(38)));
 
-    let typed = format!(
-        r#"{{"address":"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa","type":"v0_p2wpkh","chain_stats":{{"tx_count":1,"funded_txo_count":1,"spent_txo_count":0}},"mempool_stats":{{"tx_count":0,"funded_txo_count":0,"spent_txo_count":0}}}}"#
-    );
+    let typed = r#"{"address":"1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa","type":"v0_p2wpkh","chain_stats":{"tx_count":1,"funded_txo_count":1,"spent_txo_count":0},"mempool_stats":{"tx_count":0,"funded_txo_count":0,"spent_txo_count":0}}"#.to_string();
     let markup = address_rows_markup(&typed, "", "");
     assert!(
         !markup.contains(">P2WPKH<"),

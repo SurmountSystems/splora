@@ -106,6 +106,7 @@ fn read_laid_out(
 /// and calls `cx.quit()` before returning, including when the window fails
 /// to open. The lines stay in
 /// `splora_frontend_shared::shows_the_mined_blocks`.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_shows_the_mined_blocks(
     height: u64,
     median_fee: u64,
@@ -152,12 +153,7 @@ pub fn paint_shows_the_mined_blocks(
                 slots: slots_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless mined blocks window");
+        crate::open_headless::await_open_then_quit(cx, opened, "headless mined blocks window");
     });
     let (visible, heights) = read_laid_out(&texts, &slots);
     assert_eq!(

@@ -185,12 +185,11 @@ pub fn paint_show_second_unblinded_vout(
                 slots: slots_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless second unblinded vout window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless second unblinded vout window",
+        );
     });
     let (vout_row, row_heights) = read_laid_out(&texts, &slots);
     if !lines.is_empty() {

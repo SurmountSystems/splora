@@ -5,12 +5,11 @@ use crate::chain::{BlockHash, BlockHeader};
 use crate::errors::*;
 use crate::new_index::BlockEntry;
 
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::fmt;
 use std::iter::FromIterator;
 use std::slice;
-use time::OffsetDateTime as DateTime;
-use time::format_description::well_known::Rfc3339;
 
 const MTP_SPAN: usize = 11;
 
@@ -54,15 +53,21 @@ impl HeaderEntry {
 
 impl fmt::Debug for HeaderEntry {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let last_block_time = DateTime::from_unix_timestamp(self.header().time as i64).unwrap();
         write!(
             f,
             "hash={} height={} @ {}",
             self.hash(),
             self.height(),
-            last_block_time.format(&Rfc3339).unwrap(),
+            header_time_rfc3339(self.header().time),
         )
     }
+}
+
+/// RFC 3339 UTC for a block header unix time. Uses jiff. Not chrono.
+pub fn header_time_rfc3339(unix_seconds: u32) -> String {
+    Timestamp::from_second(i64::from(unix_seconds))
+        .map(|ts| ts.to_string())
+        .unwrap_or_else(|_| String::from("invalid-time"))
 }
 
 pub struct HeaderList {
@@ -343,5 +348,24 @@ impl BlockMeta {
                 .as_f64()
                 .chain_err(|| "weight not a number")? as u32,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::header_time_rfc3339;
+
+    #[test]
+    fn unix_epoch_header_time_is_rfc3339_zulu() {
+        let formatted = header_time_rfc3339(0);
+        assert!(formatted.starts_with("1970-01-01T00:00:00"), "{formatted}");
+        assert!(formatted.ends_with('Z'), "{formatted}");
+    }
+
+    #[test]
+    fn bitcoin_genesis_header_time_is_rfc3339_zulu() {
+        let formatted = header_time_rfc3339(1_231_006_505);
+        assert!(formatted.starts_with("2009-01-03T18:15:05"), "{formatted}");
+        assert!(formatted.ends_with('Z'), "{formatted}");
     }
 }

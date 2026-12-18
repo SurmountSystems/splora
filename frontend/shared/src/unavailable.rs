@@ -24,8 +24,8 @@ fn is_api_v1_tx_rbf(path: &str) -> bool {
         return false;
     };
     let mut parts = rest.split('/');
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(txid), Some("rbf"), None) if !txid.is_empty() => true,
-        _ => false,
-    }
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(txid), Some("rbf"), None) if !txid.is_empty()
+    )
 }

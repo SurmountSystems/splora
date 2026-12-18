@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::errors::ChainedError;
 use bitcoin::hashes::{Hash, sha256d::Hash as Sha256dHash};
-use error_chain::ChainedError;
 use hex;
 use ppp::PartialResult;
 use serde_json::{Value, from_str};

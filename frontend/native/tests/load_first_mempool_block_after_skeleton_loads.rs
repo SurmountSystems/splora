@@ -32,12 +32,12 @@ fn load_first_mempool_block_after_skeleton_loads() {
         painted.visible_text
     );
     assert!(
-        lines.iter().any(|line| *line == "/mempool-block/0"),
+        lines.contains(&"/mempool-block/0"),
         "{CYPRESS_IT}: dashboard default getHref(0) is /mempool-block/0 with no liquid prefix; got {:?}",
         painted.visible_text
     );
     assert!(
-        lines.iter().any(|line| *line == "0"),
+        lines.contains(&"0"),
         "{CYPRESS_IT}: Cypress.$('.skeleton-loader').length === 0 after the click; got {:?}",
         painted.visible_text
     );

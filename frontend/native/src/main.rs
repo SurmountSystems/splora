@@ -172,38 +172,27 @@ impl<G: ExplorerGet + ExplorerPost + 'static> Render for Shell<G> {
             self.host.root(),
         );
         let mut data_rows = div().flex().flex_col().gap_1();
-        let mut tx_row_index = 0usize;
         for row in painted_rows(&self.host) {
-            let row_id = tx_row_index;
-            tx_row_index += 1;
             if let Some(txid) = transaction_id_in_row(&row) {
                 let txid = txid.to_string();
-                data_rows = data_rows.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .id(("tx-row", row_id))
-                        .child(row)
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                data_rows =
+                    data_rows.child(div().flex().flex_row().id(row.clone()).child(row).on_click(
+                        cx.listener(move |this, _event, _window, cx| {
                             let result = this.host.open_transaction(&txid);
                             this.note(result);
                             cx.notify();
-                        })),
-                );
+                        }),
+                    ));
             } else {
                 let row_text = row.clone();
-                data_rows = data_rows.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .id(("tx-row", row_id))
-                        .child(row)
-                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                data_rows =
+                    data_rows.child(div().flex().flex_row().id(row.clone()).child(row).on_click(
+                        cx.listener(move |this, _event, _window, cx| {
                             let result = this.host.open_row(&row_text);
                             this.note(result);
                             cx.notify();
-                        })),
-                );
+                        }),
+                    ));
             }
         }
         let mut column = div()
@@ -290,7 +279,7 @@ fn open_shell<G>(
     cx: &mut App,
     npub: String,
     client: ExplorerClient<G>,
-) -> anyhow::Result<gpui::WindowHandle<Shell<G>>>
+) -> gpui::Task<anyhow::Result<gpui::WindowHandle<Shell<G>>>>
 where
     G: ExplorerGet + ExplorerPost + 'static,
 {
@@ -310,7 +299,7 @@ where
 fn main() {
     let npub = launch_npub().expect("npub");
     application().run(move |cx: &mut App| {
-        open_shell(cx, npub, ureq_client(Network::Mainnet)).expect("open window");
+        open_shell(cx, npub, ureq_client(Network::Mainnet)).detach_and_log_err(cx);
         cx.activate(true);
     });
 }
@@ -470,13 +459,19 @@ mod opened_window {
             let keys = nostr::key::Keys::generate();
             let npub = nostr::nips::nip19::ToBech32::to_bech32(&keys.public_key())
                 .expect("public key encodes");
-            let handle = open_shell(cx, npub, ExplorerClient::new(splora_api::Network::Mainnet, FixtureExplorer::new()))
-                .expect("open window");
             let compositor = cx.compositor_name();
             assert_eq!(compositor, "headless", "shell opened on {compositor}");
-            assert!(handle.read(cx).is_ok());
-            handle
-                .update(cx, |shell, _window, _cx| {
+            let opening = open_shell(
+                cx,
+                npub,
+                ExplorerClient::new(splora_api::Network::Mainnet, FixtureExplorer::new()),
+            );
+            cx.spawn(async move |cx| {
+                let handle = opening.await.expect("open window");
+                cx.update(|cx| {
+                    assert!(handle.read(cx).is_ok());
+                    handle
+                        .update(cx, |shell, _window, _cx| {
                     let dashboard = load_screen(shell, Screen::Dashboard, None, false);
                     assert_window(
                         &dashboard,
@@ -565,13 +560,10 @@ mod opened_window {
 
                     let height = load_screen(shell, Screen::Block, Some("100"), false);
                     assert!(height.contains("height-block-hash-1"), "{height}");
-                })
-                .expect("update");
-            // calloop's run() clears a stop requested before the loop starts.
-            // Quit again from a foreground task so the loop sees it and returns.
-            cx.quit();
-            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-                cx.update(|app| app.quit());
+                    })
+                    .expect("update");
+                    cx.quit();
+                });
             })
             .detach();
         });
@@ -678,14 +670,16 @@ mod opened_window {
             require_plain("/tx/multi-in");
             explorer.insert("/tx/multi-in", multi_in.clone());
 
-            let handle = open_shell(
+            let opening = open_shell(
                 cx,
                 npub,
                 ExplorerClient::new(splora_api::Network::Mainnet, explorer.clone_handle()),
-            )
-            .expect("open window");
-            handle
-                .update(cx, |shell, _window, _cx| {
+            );
+            cx.spawn(async move |cx| {
+                let handle = opening.await.expect("open window");
+                cx.update(|cx| {
+                    handle
+                        .update(cx, |shell, _window, _cx| {
                     assert_eq!(shell.host.screen, Screen::Popup);
                     let popup = shell.body_text();
                     assert!(popup.starts_with("Splora\n"), "{popup}");
@@ -1102,11 +1096,10 @@ mod opened_window {
                         status.unconfirmed_count, status.vsize
                     ));
                     observe("deferred byte size incoming rate nTx medianFee");
-                })
-                .expect("update");
-            cx.quit();
-            cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-                cx.update(|app| app.quit());
+                    })
+                    .expect("update");
+                    cx.quit();
+                });
             })
             .detach();
         });

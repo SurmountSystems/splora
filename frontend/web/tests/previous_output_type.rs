@@ -108,9 +108,7 @@ fn prevout_type_paints_the_label_and_the_uppercase_type() {
         "previous-output-type span must be V0_P2WPKH, not P2PKH: {markup}"
     );
     assert!(
-        class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "P2PKH"),
+        class_span_values(&markup, "output-type").contains(&"P2PKH"),
         "the output-type span may contain P2PKH: {markup}"
     );
     assert_sentinels_stay_off(&markup);
@@ -164,9 +162,7 @@ fn output_type_alone_is_not_the_previous_output_label() {
         "P2PKH leaked into the previous-output-type span: {markup}"
     );
     assert!(
-        class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "P2PKH"),
+        class_span_values(&markup, "output-type").contains(&"P2PKH"),
         "the output-type span may contain P2PKH: {markup}"
     );
     assert_one(&markup, "<span class=\"scriptpubkey-type\">p2pkh</span>");

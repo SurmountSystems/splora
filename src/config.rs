@@ -1,3 +1,4 @@
+use crate::stderr_log;
 use clap::{Arg, ArgAction, Command};
 use dirs::home_dir;
 use std::fs;
@@ -5,7 +6,6 @@ use std::net::SocketAddr;
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use stderrlog;
 
 use crate::chain::Network;
 use crate::daemon::CookieGetter;
@@ -33,7 +33,7 @@ lazy_static! {
 #[derive(Debug, Clone)]
 pub struct Config {
     // See below for the documentation of each field:
-    pub log: stderrlog::StdErrLog,
+    pub log: stderr_log::StdErrLog,
     pub network_type: Network,
     pub magic: Option<u32>,
     pub db_path: PathBuf,
@@ -613,12 +613,12 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
         #[cfg(not(feature = "electrum-discovery"))]
         let electrum_public_hosts: Option<crate::electrum::ServerHosts> = None;
 
-        let mut log = stderrlog::new();
+        let mut log = stderr_log::new();
         log.verbosity(m.get_count("verbosity") as usize);
         log.timestamp(if m.get_flag("timestamp") {
-            stderrlog::Timestamp::Millisecond
+            stderr_log::Timestamp::Millisecond
         } else {
-            stderrlog::Timestamp::Off
+            stderr_log::Timestamp::Off
         });
         log.init().expect("logging initialization failed");
         let config = Config {
@@ -870,17 +870,17 @@ mod tests {
         assert!(src.contains("!(lib.hasInfix \"--bind\" queueStart)"));
     }
 
-    /// Named contract: rustc 1.100.0, edition 2024. System RocksDB is on
+    /// Named contract: rustc 1.100.1, edition 2024. System RocksDB is on
     /// (`useSystemRocksdb = true`). ELF NEEDED librocksdb. Not the bundled
     /// rocksdb stub. Not mold in `.comment`. CLI cache stays 24.
     #[test]
-    fn packaging_pins_rust_198_edition_2024_and_system_rocksdb() {
-        let toolchain = include_str!("../rust-toolchain");
+    fn packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb() {
+        let toolchain = include_str!("../rust-toolchain.toml");
         let cargo = include_str!("../Cargo.toml");
         let flake = include_str!("../flake.nix");
         assert!(
-            toolchain.trim() == "1.100.0",
-            "rust-toolchain must pin 1.100.0, got {:?}",
+            toolchain.contains("channel = \"1.100.1\""),
+            "rust-toolchain.toml must pin channel 1.100.1, got {:?}",
             toolchain
         );
         assert!(
@@ -888,12 +888,12 @@ mod tests {
             "Cargo.toml must set edition 2024"
         );
         assert!(
-            cargo.contains("rust-version = \"1.100\""),
-            "Cargo.toml must set rust-version 1.100"
+            cargo.contains("rust-version = \"1.100.1\""),
+            "Cargo.toml must set rust-version 1.100.1"
         );
         assert!(
-            flake.contains("rust-bin.stable.\"1.100.0\""),
-            "flake.nix must use rust-overlay stable 1.100.0"
+            flake.contains("rust-bin.stable.\"1.100.1\""),
+            "flake.nix must use rust-overlay stable 1.100.1"
         );
         assert!(
             flake.contains("useSystemRocksdb = true"),
@@ -906,8 +906,27 @@ mod tests {
         assert!(
             flake.contains("isMenheraCargoConfig")
                 && flake.contains("isIncludeStrPackaging")
-                && flake.contains("filterCargoSources"),
-            "crane src must keep include_str packaging files and omit Menhera config"
+                && flake.contains("filterCargoSources")
+                && flake.contains("base == \"rust-toolchain.toml\"")
+                && flake.contains("base == \"SECURITY.md\""),
+            "crane src must keep include_str packaging files, SECURITY.md, and omit Menhera config"
+        );
+        assert!(
+            flake.contains("base == \"nextest.toml\""),
+            "crane src must keep .config/nextest.toml"
+        );
+        assert!(
+            !flake.lines().any(|line| {
+                line.contains("base == \"rust-toolchain\"") && !line.contains("rust-toolchain.toml")
+            }),
+            "isIncludeStrPackaging must not require the deleted rust-toolchain basename"
+        );
+        assert!(
+            flake.contains("craneToolchainVersions")
+                && flake.contains("rustc --version | grep -F 'rustc 1.100.1'")
+                && flake.contains("cargo --version | grep -F 'cargo 1.100.1'")
+                && flake.contains("*rustc-wrapper*"),
+            "flake checks must require crane rustc/cargo 1.100.1 and reject rustc-wrapper"
         );
         assert!(
             flake.contains("readelf -d \"$bin\"") && flake.contains("NEEDED.*librocksdb"),
@@ -923,6 +942,116 @@ mod tests {
                 .get_one::<String>("db_block_cache_mb")
                 .map(String::as_str),
             Some("24")
+        );
+    }
+
+    /// Quoted `RUSTSEC-YYYY-NNNN` strings on non-comment lines of audit and
+    /// deny policy files. Comments that name an id without quotes are not
+    /// ignore entries.
+    fn quoted_rustsec_ignore_ids(text: &str) -> Vec<String> {
+        let mut ids = Vec::new();
+        for line in text.lines() {
+            if line.trim_start().starts_with('#') {
+                continue;
+            }
+            let bytes = line.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                if bytes[i] == b'"'
+                    && let Some(end) = bytes[i + 1..].iter().position(|&b| b == b'"')
+                {
+                    let inner = &line[i + 1..i + 1 + end];
+                    if is_rustsec_advisory_id(inner) {
+                        ids.push(inner.to_string());
+                    }
+                    i += 1 + end + 1;
+                    continue;
+                }
+                i += 1;
+            }
+        }
+        ids
+    }
+
+    fn is_rustsec_advisory_id(s: &str) -> bool {
+        let rest = match s.strip_prefix("RUSTSEC-") {
+            Some(rest) => rest,
+            None => return false,
+        };
+        let mut parts = rest.split('-');
+        matches!(
+            (parts.next(), parts.next(), parts.next()),
+            (Some(year), Some(num), None)
+                if year.len() == 4
+                    && year.chars().all(|c| c.is_ascii_digit())
+                    && !num.is_empty()
+                    && num.chars().all(|c| c.is_ascii_digit())
+        )
+    }
+
+    fn collect_audit_and_deny_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() {
+                if name == "target"
+                    || name == ".git"
+                    || name == "node_modules"
+                    || name == "electrs_data"
+                {
+                    continue;
+                }
+                collect_audit_and_deny_files(&path, out);
+            } else if name == "audit.toml" || name == "cargo-deny.toml" || name == "deny.toml" {
+                out.push(path);
+            }
+        }
+    }
+
+    /// Named contract: non-paste `RUSTSEC-` ignores may live only in
+    /// `frontend/native/.cargo/audit.toml` and
+    /// `frontend/native/cargo-deny.toml`. The native deny file may be
+    /// missing; if it exists, it is the only other allowed location.
+    /// Root (and every other policy file) may ignore paste
+    /// (`RUSTSEC-2024-0436`) only.
+    #[test]
+    fn non_paste_rustsec_ignores_only_in_native_audit_and_deny() {
+        const PASTE: &str = "RUSTSEC-2024-0436";
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        collect_audit_and_deny_files(root, &mut files);
+        assert!(
+            !files.is_empty(),
+            "expected audit.toml / cargo-deny.toml under the repo root"
+        );
+        let mut extra = Vec::new();
+        for path in files {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(path.as_path())
+                .to_string_lossy()
+                .replace('\\', "/");
+            let native_ok = rel == "frontend/native/.cargo/audit.toml"
+                || rel == "frontend/native/cargo-deny.toml";
+            if native_ok {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|err| panic!("read {}: {err}", path.display()));
+            for id in quoted_rustsec_ignore_ids(&text) {
+                if id != PASTE {
+                    extra.push(format!("{rel}: {id}"));
+                }
+            }
+        }
+        assert!(
+            extra.is_empty(),
+            "non-paste RUSTSEC- ignores must live only in frontend/native/.cargo/audit.toml and frontend/native/cargo-deny.toml; extra: {}",
+            extra.join("; ")
         );
     }
 

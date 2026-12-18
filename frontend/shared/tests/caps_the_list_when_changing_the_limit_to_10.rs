@@ -26,9 +26,7 @@ fn caps_the_list_when_changing_the_limit_to_10() {
     // map, so later batches come first and index 0 inside a batch is newer.
     let mut newest_first: Vec<&str> = Vec::with_capacity(54);
     for batch in (0..9).rev() {
-        for index in 0..6 {
-            newest_first.push(batches[batch][index]);
-        }
+        newest_first.extend(batches[batch]);
     }
 
     let (rows_at_limit_50, rows_at_limit_10) = cap_list(&batches);

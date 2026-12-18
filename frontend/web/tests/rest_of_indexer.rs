@@ -196,10 +196,7 @@ fn side_bodies_sit_beside_fields_and_a_failed_body_is_a_notice() {
         tx_merkleblock_proof_request(TX).path,
         format!("/tx/{TX}/merkleblock-proof")
     );
-    assert_eq!(
-        tx_status_markup(r#"{"confirmed":false}"#).contains("confirmed false"),
-        true
-    );
+    assert!(tx_status_markup(r#"{"confirmed":false}"#).contains("confirmed false"));
 
     let header = indexed_bytes_markup("  aa55\n", "block-header");
     assert_eq!(header, "<pre class=\"block-header\">aa55</pre>");
@@ -386,9 +383,7 @@ fn liquid_registry_history_and_supply_stay_off_mainnet() {
     assert!(listed.contains(&format!("/asset/{id}")), "{listed}");
     assert!(!registry_list_markup(&registry, false).contains("Tether USD"));
 
-    let one = format!(
-        r#"{{"name":"Tether USD","ticker":"USDt","precision":8,"contract":{{"entity":"tether"}},"entity":{{"domain":"tether.to"}}}}"#
-    );
+    let one = r#"{"name":"Tether USD","ticker":"USDt","precision":8,"contract":{"entity":"tether"},"entity":{"domain":"tether.to"}}"#.to_string();
     let entry_html = registry_entry_markup(&one, true);
     assert!(entry_html.contains("Tether USD"), "{entry_html}");
     assert!(entry_html.contains("8"), "{entry_html}");

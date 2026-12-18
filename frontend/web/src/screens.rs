@@ -85,11 +85,11 @@ fn block_line(block: &Block) -> String {
         size = block.size,
         weight = block.weight,
     );
-    if let Some(previous) = block.previous_block_hash.as_deref() {
-        if !previous.is_empty() {
-            line.push_str(" previous ");
-            line.push_str(previous);
-        }
+    if let Some(previous) = block.previous_block_hash.as_deref()
+        && !previous.is_empty()
+    {
+        line.push_str(" previous ");
+        line.push_str(previous);
     }
     line.push_str(" hash ");
     line.push_str(&block.id);
@@ -184,21 +184,20 @@ fn append_tx_facts(line: &mut String, tx: &Transaction) {
         line.push_str(&input.txid);
         line.push_str(" vout ");
         line.push_str(&input.vout.to_string());
-        if let Some(prevout) = &input.prevout {
-            if !has_address(prevout.script_pubkey_address.as_deref()) {
-                if let Some(value) = prevout.value {
-                    line.push_str(" value ");
-                    line.push_str(&value.to_string());
-                }
-            }
+        if let Some(prevout) = &input.prevout
+            && !has_address(prevout.script_pubkey_address.as_deref())
+            && let Some(value) = prevout.value
+        {
+            line.push_str(" value ");
+            line.push_str(&value.to_string());
         }
     }
     for output in &tx.vout {
-        if !has_address(output.script_pubkey_address.as_deref()) {
-            if let Some(value) = output.value {
-                line.push_str(" value ");
-                line.push_str(&value.to_string());
-            }
+        if !has_address(output.script_pubkey_address.as_deref())
+            && let Some(value) = output.value
+        {
+            line.push_str(" value ");
+            line.push_str(&value.to_string());
         }
     }
 }
@@ -418,10 +417,10 @@ fn block_and_txs(hash: &str, with_txids: bool, page_start: Option<u32>) -> Vec<I
     if with_txids {
         calls.push(get(block_txids_path(hash)));
     }
-    if let Some(start) = page_start {
-        if start % 25 == 0 {
-            calls.push(get(block_txs_start_index_path(hash, u64::from(start))));
-        }
+    if let Some(start) = page_start
+        && start % 25 == 0
+    {
+        calls.push(get(block_txs_start_index_path(hash, u64::from(start))));
     }
     calls
 }
@@ -854,11 +853,11 @@ fn test_line(result: &TestTxResult) -> String {
         line.push_str(" effective-includes ");
         line.push_str(&fees.effective_includes.join(","));
     }
-    if let Some(reason) = result.reject_reason.as_deref() {
-        if !reason.is_empty() {
-            line.push_str(" reject-reason ");
-            line.push_str(reason);
-        }
+    if let Some(reason) = result.reject_reason.as_deref()
+        && !reason.is_empty()
+    {
+        line.push_str(" reject-reason ");
+        line.push_str(reason);
     }
     // GPUI whole line. The piece line above stays. Reject-reason comes
     // before fee, and the rate token uses an underscore.
@@ -936,7 +935,7 @@ pub fn resolved_block_hash(route_id: &str, height_body: &str, block_json: &str) 
 
 /// The next block transaction page is 25 past this start. Other starts are not a page.
 pub fn block_txs_older_href(hash: &str, start_index: u32) -> Option<String> {
-    if start_index % 25 != 0 {
+    if !start_index.is_multiple_of(25) {
         return None;
     }
     let next = start_index.checked_add(25)?;

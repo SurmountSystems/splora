@@ -25,9 +25,8 @@ fn bitcoin_block() -> &'static str {
     }"#
 }
 
-fn block_with_proof_ext() -> String {
-    format!(
-        r#"{{
+fn block_with_proof_ext() -> &'static str {
+    r#"{
             "id": "liquid-proof",
             "height": 149999,
             "version": 536870912,
@@ -41,17 +40,15 @@ fn block_with_proof_ext() -> String {
             "nonce": 0,
             "bits": 0,
             "difficulty": 0.0,
-            "ext": {{
+            "ext": {
                 "challenge": "51",
                 "solution": "00"
-            }}
-        }}"#
-    )
+            }
+        }"#
 }
 
-fn block_with_dynafed_ext() -> String {
-    format!(
-        r#"{{
+fn block_with_dynafed_ext() -> &'static str {
+    r#"{
             "id": "liquid-dynafed",
             "height": 150000,
             "version": 536870912,
@@ -65,13 +62,12 @@ fn block_with_dynafed_ext() -> String {
             "nonce": 0,
             "bits": 0,
             "difficulty": 0.0,
-            "ext": {{
-                "current": {{"signblockscript": "51"}},
-                "proposed": {{}},
+            "ext": {
+                "current": {"signblockscript": "51"},
+                "proposed": {},
                 "signblock_witness": [[]]
-            }}
-        }}"#
-    )
+            }
+        }"#
 }
 
 #[test]
@@ -84,7 +80,7 @@ fn block_parses_ext_and_omits_it_when_absent() {
         "a missing ext key must stay absent, got {encoded}"
     );
 
-    let proof: Block = serde_json::from_str(&block_with_proof_ext()).expect("proof ext");
+    let proof: Block = serde_json::from_str(block_with_proof_ext()).expect("proof ext");
     let ext = proof.ext.as_ref().expect("proof ext");
     assert_eq!(ext["challenge"], "51");
     assert_eq!(ext["solution"], "00");
@@ -100,7 +96,7 @@ fn block_parses_ext_and_omits_it_when_absent() {
         "00"
     );
 
-    let dynafed: Block = serde_json::from_str(&block_with_dynafed_ext()).expect("dynafed ext");
+    let dynafed: Block = serde_json::from_str(block_with_dynafed_ext()).expect("dynafed ext");
     let ext = dynafed.ext.as_ref().expect("dynafed ext");
     assert_eq!(ext["current"]["signblockscript"], "51");
     assert!(ext["proposed"].is_object());

@@ -25,6 +25,7 @@ use crate::metrics::{HistogramOpts, HistogramVec, Metrics};
 use crate::signal::Waiter;
 use crate::util::HeaderList;
 
+use crate::errors::bail;
 use crate::errors::*;
 
 /// JSON-RPC params for bitcoind `sendrawtransaction`.

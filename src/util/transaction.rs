@@ -146,12 +146,14 @@ pub(super) mod sigops {
 
         // Coinbase has no prevouts. Peg-in is not coinbase.
         if !tx.is_coinbase() {
-            for idx in 0..input_count {
+            for (idx, input) in tx.input.iter().enumerate().take(input_count) {
                 #[cfg(feature = "liquid")]
-                if tx.input[idx].is_pegin {
+                if input.is_pegin {
                     prevouts.push(&empty_pegin_prevout);
                     continue;
                 }
+                #[cfg(not(feature = "liquid"))]
+                let _ = input;
                 prevouts.push(
                     *prevout_map
                         .get(&(idx as u32))

@@ -63,9 +63,11 @@ pub mod normalizes_comma_to_dot_in_fiat_input;
 mod official_nodes_status_url;
 pub mod op_return_coinbase_tooltip;
 pub mod op_return_tooltip;
+mod open_headless;
 pub mod pause_icon_updates;
 pub mod pools_screen;
 pub mod popup;
+mod pqb;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod regular_tx_unblinding;
@@ -91,6 +93,8 @@ pub mod shows_warning_when_entering_21m_btc;
 pub mod signer;
 pub mod signet_redirect;
 pub mod strips_decimals_from_satoshis_input;
+pub mod style_paint;
+pub mod style_proof;
 pub mod supports_pagination_on_the_block_screen;
 pub mod theme;
 mod theme_option_label;
@@ -476,6 +480,6 @@ fn graphs_empty_child_redirects_to_mempool() {
 
 #[test]
 fn details_open_after_click() {
-    assert_eq!(paint_details_open_after_click(false), true);
-    assert_eq!(paint_details_open_after_click(true), false);
+    assert!(paint_details_open_after_click(false));
+    assert!(!paint_details_open_after_click(true));
 }

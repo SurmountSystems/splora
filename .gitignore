@@ -1,6 +1,7 @@
 target
 *db/
 *.log
+.cache/
 *.sublime*
 *~
 *.pyc

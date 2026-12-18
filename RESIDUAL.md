@@ -322,10 +322,10 @@ Mempool #47. Skip evidence for that dirty 2023 patch is in
 [doc/mempool-latent-prs.md](doc/mempool-latent-prs.md). This hole is
 closed.
 
-Named test `packaging_pins_rust_198_edition_2024_and_system_rocksdb`
-matches `useSystemRocksdb = true`. That pin landed with this wave. It is
-not leftover. 2026-09-09 `rocksdbMoldLink` observed `NEEDED librocksdb`
-on the builder. That observation is not leftover.
+Named test `packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb`
+matches rustc 1.100.1 and `useSystemRocksdb = true`. That pin landed with
+this wave. It is not leftover. 2026-09-09 `rocksdbMoldLink` observed
+`NEEDED librocksdb` on the builder. That observation is not leftover.
 
 Crane packages set `meta.mainProgram`. The bin is `splora` for both
 `splora` and `splora-liquid` (Cargo `--bin splora`; the liquid pname is

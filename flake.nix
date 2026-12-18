@@ -3,14 +3,46 @@
   description = "splora: Surmount production Bitcoin and Liquid indexer appliance";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Git submodules in `self` (ref/mempool). Nix 2.27:
+    # https://nixos.org/manual/nix/stable/release-notes/rl-2.27.html
+    # (accessed: 2026-12-16). frontend/shared style_catalog and style_scan
+    # read ref/mempool/frontend/src scss.
+    self.submodules = true;
+
+    # Pin input URLs to full revs (surmount-server determinate-nix style).
+    # nixos-unstable 39b5f66b5e5b20ccd09f8bb68dfb44126068fe94, read 2026-12-15
+    # (commit date 2026-12-13). Subject: kanidm_1_10: remove EOL release
+    # (#601934). Do not float nixos-unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/39b5f66b5e5b20ccd09f8bb68dfb44126068fe94";
+
+    # rust-overlay e26da0b6ef2c5113ebfbfb137d1df67d9804a19b, read 2026-12-15
+    # (commit date 2026-12-15). Subject: manifest: update.
+    # Confirmed manifests/stable/1.100.1.nix exists on this rev
+    # (`v="1.100.1"`). Do not float master.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay";
+      url = "github:oxalica/rust-overlay/e26da0b6ef2c5113ebfbfb137d1df67d9804a19b";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    crane.url = "github:ipetkov/crane";
+
+    # Crane 5b11710bb76ad7a97764dc630775a89d34d8c019, read 2026-12-15
+    # (commit date 2026-12-01). Subject: chore(deps): bump
+    # github/codeql-action/upload-sarif from 4.39.1 to 4.39.5 (#1103).
+    crane.url = "github:ipetkov/crane/5b11710bb76ad7a97764dc630775a89d34d8c019";
+
+    # Blockstream Liquid asset registry data only.
+    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-15
+    # (commit date 2026-12-06). Subject: add asset 6194b7f0...
     asset-registry = {
-      url = "github:Blockstream/asset_registry_db";
+      url = "github:Blockstream/asset_registry_db/9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24";
+      flake = false;
+    };
+
+    # mempool/mempool 8fea1d5924768ec8001b46316738118b779cf46f,
+    # read 2026-12-16 (commit date 2026-12-14). Same gitlink as
+    # ref/mempool. frontend/shared style_catalog and style_scan read
+    # frontend/src scss. flake `self` gitlink is empty.
+    mempool = {
+      url = "github:mempool/mempool/8fea1d5924768ec8001b46316738118b779cf46f";
       flake = false;
     };
   };
@@ -22,6 +54,7 @@
       rust-overlay,
       crane,
       asset-registry,
+      mempool,
     }:
     let
       systems = [
@@ -43,23 +76,39 @@
         pkgs:
         let
           inherit (pkgs) lib;
-          rustToolchain = pkgs.rust-bin.stable."1.100.0".default;
+          # Linux default profile sets enableLibsecret. That wraps cargo
+          # with libsecret, whose build inputs pull gjs, gtk, sassc, and
+          # libsass. Offline locked builds do not use that credential helper.
+          rustToolchain = pkgs.rust-bin.stable."1.100.1".default.override {
+            enableLibsecret = false;
+            extensions = [
+              "clippy"
+              "rustfmt"
+            ];
+          };
           craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
           # Link nixpkgs rocksdb. Use clang / default ld. Never gcc
           # -fuse-ld= plus a mold store path. Mold stays off.
-          # src/config.rs packaging_pins_rust_198_edition_2024_and_system_rocksdb
-          # asserts useSystemRocksdb = true. ELF NEEDED librocksdb is still
-          # unproven until a builder runs rocksdbMoldLink.
+          # src/config.rs packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb
+          # asserts rustc 1.100.1 and useSystemRocksdb = true. ELF NEEDED
+          # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
           # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.
           # Crane must not copy it: after vendor, cargo would still query
           # index.crates.menhera.org. Keep Cargo.lock.
           # cleanCargoSource omits flake.nix, nix/module.nix, and
-          # rust-toolchain that src/config.rs tests include_str. Compose
-          # filterCargoSources from the unfiltered tree so those stay in
-          # src without pulling the Menhera rewrite.
+          # rust-toolchain.toml that src/config.rs tests include_str. Do not
+          # require the deleted rust-toolchain basename. filterCargoSources
+          # also drops SECURITY.md (not .rs/.toml); tests/security_policy.rs
+          # path-exists it at the repo root, so keep that basename.
+          # Keep .config/nextest.toml (basename nextest.toml) so cargo-nextest
+          # retries stay in crane src. Keep frontend json/txt/hex fixtures
+          # used by include_str. Native .cargo/audit.toml is a .toml and
+          # stays; Menhera config.toml does not.
+          # Compose filterCargoSources from the unfiltered tree so those
+          # stay in src without pulling the Menhera rewrite.
           src = lib.cleanSourceWith {
             src = lib.cleanSource ./.;
             filter =
@@ -72,11 +121,33 @@
                   parent == ".cargo" && (base == "config.toml" || base == "config");
                 isIncludeStrPackaging =
                   base == "flake.nix"
-                  || base == "rust-toolchain"
+                  || base == "rust-toolchain.toml"
+                  || base == "SECURITY.md"
+                  || base == "nextest.toml"
+                  || (parent == ".config" && base == "nextest.toml")
                   || (parent == "nix" && base == "module.nix");
+                isTestData =
+                  (
+                    (
+                      lib.hasSuffix ".json" base
+                      || lib.hasSuffix ".txt" base
+                      || lib.hasSuffix ".hex" base
+                    )
+                    && (
+                      lib.hasInfix "/frontend/" p || lib.hasInfix "/cypress/fixtures/" p
+                    )
+                  )
+                  || (
+                    lib.hasInfix "/ref/mempool" p
+                    && (type == "directory" || lib.hasSuffix ".scss" base)
+                  );
               in
               !isMenheraCargoConfig
-              && (craneLib.filterCargoSources path type || isIncludeStrPackaging);
+              && (
+                craneLib.filterCargoSources path type
+                || isIncludeStrPackaging
+                || isTestData
+              );
             name = "source";
           };
 
@@ -115,6 +186,96 @@
           };
 
           cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+
+          # Quality checks compile in cargo's dev profile. Do not set
+          # CARGO_PROFILE=dev on commonArgs (release ELFs stay release).
+          cargoArtifactsDev = craneLib.buildDepsOnly (
+            commonArgs
+            // {
+              CARGO_PROFILE = "dev";
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} --all-features";
+            }
+          );
+
+          mkFrontendQuality =
+            {
+              pname,
+              crateDir,
+              extraNativeBuildInputs ? [ ],
+              extraBuildInputs ? [ ],
+              inheritIndexer ? false,
+              wrapNextest ? "",
+              mempoolFrontendSrc ? null,
+              # Native GPUI/smol still EAGAIN at eight concurrent tests.
+              nextestTestThreads ? "8",
+            }:
+            let
+              # rust-lld llvm::parallelFor throws system_error (EAGAIN) when
+              # cargo links hundreds of web integration tests at full
+              # NIX_BUILD_CORES. Cap rustc/lld at eight concurrent jobs.
+              # Native GPUI/smol tests panic the same EAGAIN (code 11,
+              # WouldBlock) when nextest runs many tests at once. Cap
+              # --test-threads; --build-jobs does not.
+              frontendQualityJobs = "8";
+              base = if inheritIndexer then commonArgs else { inherit src; };
+              crateArgs = base // {
+                inherit pname;
+                version = "0.1.0";
+                strictDeps = true;
+                CARGO_PROFILE = "dev";
+                CARGO_BUILD_JOBS = frontendQualityJobs;
+                cargoExtraArgs = "--offline --locked";
+                cargoToml = ./. + "/${crateDir}/Cargo.toml";
+                cargoLock = ./. + "/${crateDir}/Cargo.lock";
+                sourceRoot = "source/${crateDir}";
+                GIT_HASH = self.shortRev or self.dirtyShortRev or "unknown";
+                nativeBuildInputs =
+                  (base.nativeBuildInputs or [ ])
+                  ++ extraNativeBuildInputs
+                  ++ [ pkgs.cargo-nextest ];
+                buildInputs = (base.buildInputs or [ ]) ++ extraBuildInputs;
+              };
+              dummyArgs = crateArgs // {
+                doCheck = false;
+                # crane always sets checkPhase (runHook preCheck). A boolean
+                # doCheck = false is omitted from the builder env, so
+                # checkPhase still runs on *-deps. Keep this hook empty so
+                # the mempool SCSS copy never hits the dummy src.
+                preCheck = "";
+                extraDummyScript = ''
+                  mkdir -p "$out/${crateDir}"
+                  cp ${./. + "/${crateDir}/Cargo.lock"} "$out/${crateDir}/Cargo.lock"
+                '';
+              };
+              crateArtifacts = craneLib.buildDepsOnly dummyArgs;
+            in
+            craneLib.mkCargoDerivation (
+              crateArgs
+              // {
+                cargoArtifacts = crateArtifacts;
+                pnameSuffix = "-quality";
+                doCheck = true;
+                doInstallCargoArtifacts = false;
+                preCheck = lib.optionalString (mempoolFrontendSrc != null) ''
+                  chmod -R u+w "$NIX_BUILD_TOP/source"
+                  mkdir -p "$NIX_BUILD_TOP/source/ref/mempool/frontend/src"
+                  chmod -R u+w "$NIX_BUILD_TOP/source/ref/mempool/frontend"
+                  cp -R ${mempoolFrontendSrc}/. "$NIX_BUILD_TOP/source/ref/mempool/frontend/src/"
+                  chmod -R u+w "$NIX_BUILD_TOP/source/ref/mempool/frontend/src"
+                '';
+                buildPhaseCargoCommand = ''
+                  export CARGO_BUILD_JOBS=${frontendQualityJobs}
+                  export NIX_BUILD_CORES=${frontendQualityJobs}
+                  cargo fmt --all -- --check
+                  cargo clippy --jobs ${frontendQualityJobs} --profile "$CARGO_PROFILE" --offline --locked --all-targets -- -D warnings
+                '';
+                checkPhaseCargoCommand = ''
+                  export CARGO_BUILD_JOBS=${frontendQualityJobs}
+                  export NIX_BUILD_CORES=${frontendQualityJobs}
+                  ${wrapNextest}cargo nextest run ''${CARGO_PROFILE:+--cargo-profile $CARGO_PROFILE} --offline --locked --build-jobs ${frontendQualityJobs} --test-threads ${nextestTestThreads}
+                '';
+              }
+            );
 
           splora = craneLib.buildPackage (
             commonArgs
@@ -157,26 +318,213 @@
           nextest = craneLib.cargoNextest (
             commonArgs
             // {
-              inherit cargoArtifacts;
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} --all-features";
               partitions = 1;
               partitionType = "count";
+              doInstallCargoArtifacts = false;
             }
           );
+
+          clippy = craneLib.cargoClippy (
+            commonArgs
+            // {
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} --all-features";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          fmt = craneLib.cargoFmt { inherit src; };
+
+          frontendShared = mkFrontendQuality {
+            pname = "splora-frontend-shared";
+            crateDir = "frontend/shared";
+            mempoolFrontendSrc = "${mempool}/frontend/src";
+          };
+
+          frontendSploraApi = mkFrontendQuality {
+            pname = "splora-api";
+            crateDir = "frontend/splora-api";
+          };
+
+          frontendWeb = mkFrontendQuality {
+            pname = "splora-web";
+            crateDir = "frontend/web";
+            inheritIndexer = true;
+          };
+
+          # mempool frontend lock bootstrap 5.3.8. styles.scss
+          # `@use "bootstrap/scss/bootstrap"`. Do not copy into
+          # ref/mempool/frontend: source maps would treat library
+          # rules as planned mempool CSS.
+          bootstrapNpm = pkgs.fetchurl {
+            url = "https://registry.npmjs.org/bootstrap/-/bootstrap-5.3.8.tgz";
+            hash = "sha512-HP1SZDqaLDPwsNiqRqi5NcP0SSXciX2s9E+RyqJIIqGo+vJeN5AJVM98CXmW/Wux0nQ5L7jeWUdplCEf0Ee+tg==";
+          };
+          sassLoad = pkgs.runCommand "splora-sass-load-bootstrap-5.3.8" { } ''
+            mkdir -p "$out"
+            tar -xzf ${bootstrapNpm}
+            mv package "$out/bootstrap"
+          '';
+          # kcpk dart-sass ran; styles.scss failed exit 65 without this
+          # load path. Wrapper stays ahead of nixpkgs `sass` on PATH.
+          sassWithBootstrap = pkgs.writeShellScriptBin "sass" ''
+            exec ${pkgs.dart-sass}/bin/sass --load-path=${sassLoad} "$@"
+          '';
+
+          frontendNative = mkFrontendQuality {
+            pname = "splora-native";
+            crateDir = "frontend/native";
+            inheritIndexer = true;
+            extraNativeBuildInputs = [
+              pkgs.xvfb-run
+              pkgs.dart-sass
+              sassWithBootstrap
+            ];
+            nextestTestThreads = "1";
+            mempoolFrontendSrc = "${mempool}/frontend/src";
+            extraBuildInputs = with pkgs; [
+              xorg.libX11
+              xorg.libXcursor
+              xorg.libXrandr
+              xorg.libXi
+              xorg.libXext
+              xorg.libXfixes
+              xorg.libXrender
+              xorg.libxcb
+              libxkbcommon
+              wayland
+              libGL
+              vulkan-loader
+              fontconfig
+              freetype
+            ];
+            # Native style_proof looks up `sass` / `sassc` on PATH. The
+            # failing 8gxkpjrg drv had xvfb-run only, so invented empty
+            # `{}` never compared compiler CSS. kcpk had dart-sass and
+            # failed `@use "bootstrap/scss/bootstrap"`.
+            wrapNextest = "PATH=${sassWithBootstrap}/bin:${pkgs.dart-sass}/bin:$PATH xvfb-run --auto-servernum ";
+          };
+
+          built = {
+            inherit
+              splora
+              splora-liquid
+              splora-http
+              useSystemRocksdb
+              ;
+          };
+
+          # Named proof that crane linked nixpkgs rocksdb when
+          # useSystemRocksdb is true. Do not require mold in .comment.
+          # Mold does not link. clang / default ld only.
+          rocksdbMoldLink =
+            if built.useSystemRocksdb then
+              pkgs.runCommand "splora-nixpkgs-rocksdb-mold" {
+                nativeBuildInputs = [ pkgs.binutils-unwrapped ];
+              } ''
+                set -eu
+                check_bin() {
+                  local bin="$1"
+                  readelf -d "$bin" | grep -E 'NEEDED.*librocksdb'
+                }
+                check_bin ${built.splora}/bin/splora
+                check_bin ${built.splora-liquid}/bin/splora
+                mkdir "$out"
+                echo "nixpkgs rocksdb ${pkgs.rocksdb.version}" > "$out/ok"
+                echo "bindgen ROCKSDB_INCLUDE_DIR ${pkgs.rocksdb}/include" >> "$out/ok"
+                echo "SONAME librocksdb.so.10; mold is not required in .comment" >> "$out/ok"
+              ''
+            else
+              pkgs.runCommand "splora-bundled-rocksdb" { } ''
+                echo "useSystemRocksdb is false; bundled rocksdb 0.24.0" > "$out"
+              '';
+
+          # Named eval: lib.getExe on the real crane packages. Dummy
+          # hello packages in nixosTenUnits never hit this. splora-liquid
+          # installs Cargo --bin splora; without mainProgram, getExe
+          # would guess the pname and look for /bin/splora-liquid.
+          applianceBitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
+          applianceElementsd = pkgs.callPackage ./nix/elementsd.nix { };
+          getExeMainProgram =
+            assert lib.getExe built.splora == "${built.splora}/bin/splora";
+            assert lib.getExe built.splora-liquid == "${built.splora-liquid}/bin/splora";
+            assert lib.getExe built.splora-http == "${built.splora-http}/bin/splora-http";
+            assert lib.getExe applianceBitcoind == "${applianceBitcoind}/bin/bitcoind";
+            assert lib.getExe applianceElementsd == "${applianceElementsd}/bin/elementsd";
+            pkgs.runCommand "splora-getexe-main-program" { } "echo ok > $out";
+
+          # Crane toolchain is rust-overlay stable 1.100.1. rustc-wrapper
+          # must stay unset (no RUSTC_WRAPPER, rustc path is not
+          # nixpkgs rustc-wrapper).
+          craneToolchainVersions =
+            pkgs.runCommand "splora-crane-toolchain-1-100-1"
+              {
+                nativeBuildInputs = [ rustToolchain ];
+              }
+              ''
+                set -eu
+                rustc --version | grep -F 'rustc 1.100.1'
+                cargo --version | grep -F 'cargo 1.100.1'
+                test -z "''${RUSTC_WRAPPER-}"
+                case "$(command -v rustc)" in
+                  *rustc-wrapper*)
+                    echo "rustc is rustc-wrapper: $(command -v rustc)" >&2
+                    exit 1
+                    ;;
+                esac
+                mkdir "$out"
+                rustc --version > "$out/rustc"
+                cargo --version > "$out/cargo"
+              '';
         in
         {
-          inherit splora splora-liquid splora-http nextest useSystemRocksdb;
+          inherit
+            splora
+            splora-liquid
+            splora-http
+            nextest
+            clippy
+            fmt
+            frontendShared
+            frontendWeb
+            frontendNative
+            frontendSploraApi
+            rocksdbMoldLink
+            getExeMainProgram
+            useSystemRocksdb
+            craneToolchainVersions
+            ;
         };
     in
     {
       packages = forEachSystem (
         pkgs:
         let
-          inherit (mkPkgs pkgs) splora splora-liquid splora-http;
+          inherit (mkPkgs pkgs)
+            splora
+            splora-liquid
+            splora-http
+            rocksdbMoldLink
+            getExeMainProgram
+            ;
           bitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
           elementsd = pkgs.callPackage ./nix/elementsd.nix { };
         in
         {
-          inherit splora splora-liquid splora-http bitcoind elementsd;
+          inherit
+            splora
+            splora-liquid
+            splora-http
+            rocksdbMoldLink
+            getExeMainProgram
+            bitcoind
+            elementsd
+            ;
           default = splora;
         }
       );
@@ -389,55 +737,22 @@
             assert !(lib.hasInfix "USER:PASSWORD" remoteModuleText);
             assert !(evalRemoteJsonrpc.config.systemd.services ? bitcoind-mainnet);
             pkgs.runCommand "splora-nixos-remote-jsonrpc-import" { } "echo ok > $out";
-          # Named proof that crane linked nixpkgs rocksdb when
-          # useSystemRocksdb is true. Do not require mold in .comment.
-          # Mold does not link. clang / default ld only.
-          rocksdbMoldLink =
-            if built.useSystemRocksdb then
-              pkgs.runCommand "splora-nixpkgs-rocksdb-mold" {
-                nativeBuildInputs = [ pkgs.binutils-unwrapped ];
-              } ''
-                set -eu
-                check_bin() {
-                  local bin="$1"
-                  readelf -d "$bin" | grep -E 'NEEDED.*librocksdb'
-                }
-                check_bin ${built.splora}/bin/splora
-                check_bin ${built.splora-liquid}/bin/splora
-                mkdir "$out"
-                echo "nixpkgs rocksdb ${pkgs.rocksdb.version}" > "$out/ok"
-                echo "bindgen ROCKSDB_INCLUDE_DIR ${pkgs.rocksdb}/include" >> "$out/ok"
-                echo "SONAME librocksdb.so.10; mold is not required in .comment" >> "$out/ok"
-              ''
-            else
-              pkgs.runCommand "splora-bundled-rocksdb" { } ''
-                echo "useSystemRocksdb is false; bundled rocksdb 0.24.0" > "$out"
-              '';
-          # Named eval: lib.getExe on the real crane packages. Dummy
-          # hello packages in nixosTenUnits never hit this. splora-liquid
-          # installs Cargo --bin splora; without mainProgram, getExe
-          # would guess the pname and look for /bin/splora-liquid.
-          applianceBitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
-          applianceElementsd = pkgs.callPackage ./nix/elementsd.nix { };
-          getExeMainProgram =
-            assert lib.getExe built.splora == "${built.splora}/bin/splora";
-            assert lib.getExe built.splora-liquid == "${built.splora-liquid}/bin/splora";
-            assert lib.getExe built.splora-http == "${built.splora-http}/bin/splora-http";
-            assert lib.getExe applianceBitcoind == "${applianceBitcoind}/bin/bitcoind";
-            assert lib.getExe applianceElementsd == "${applianceElementsd}/bin/elementsd";
-            pkgs.runCommand "splora-getexe-main-program" { } "echo ok > $out";
         in
         {
-          splora = built.splora;
-          splora-liquid = built.splora-liquid;
-          splora-http = built.splora-http;
           nextest = built.nextest;
+          clippy = built.clippy;
+          fmt = built.fmt;
           inherit nixosFiveInstances;
           inherit nixosTenUnits;
           inherit nixosQueueListenXorSocket;
           inherit nixosRemoteJsonrpcImport;
-          inherit rocksdbMoldLink;
-          inherit getExeMainProgram;
+          inherit (built)
+            craneToolchainVersions
+            frontendShared
+            frontendWeb
+            frontendNative
+            frontendSploraApi
+            ;
         }
       );
 

@@ -11,6 +11,12 @@ impl DocsScreen {
     }
 }
 
+impl Default for DocsScreen {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Render for DocsScreen {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         div().id("indexer-docs").child(docs_screen_text())

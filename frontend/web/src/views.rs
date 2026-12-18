@@ -1,5 +1,7 @@
 use crate::FAIL_CLOSED;
-use crate::browser::{browser_signer_present, page_origin, signed_get};
+use crate::browser::browser_signer_present;
+#[cfg(target_arch = "wasm32")]
+use crate::browser::{page_origin, signed_get};
 use crate::liquid::{
     asset_cards_markup, asset_confirmed_page_request, asset_history_markup, liquid_asset_requests,
     registry_entry_markup, registry_entry_request, registry_list_markup, registry_list_request,
@@ -46,7 +48,7 @@ use crate::screens::{
     transaction_requests, tx_merkleblock_proof_request, tx_outspend_index_request, tx_raw_request,
     tx_status_request, txs_outspends_request,
 };
-use crate::search::{plan_search_on, search_links_markup, search_loaded_markup};
+use crate::search::{plan_search_for, plan_search_on, search_links_for, search_loaded_for};
 use crate::theme::{ACCENT, BACKGROUND, TEXT};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
@@ -66,20 +68,40 @@ use splora_frontend_shared::{
     truncate_btc_decimals, usd_to_btc_and_sats,
 };
 
-fn shell_style() -> String {
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    unsafe(export_name = "splora_web_shell_style")
+)]
+pub fn shell_style() -> String {
     format!("background:{BACKGROUND};color:{TEXT};min-height:100vh;margin:0")
 }
 
-fn link_style() -> String {
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    unsafe(export_name = "splora_web_link_style")
+)]
+pub fn link_style() -> String {
     format!("color:{ACCENT}")
 }
 
-fn network_button_style(selected: bool) -> String {
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    unsafe(export_name = "splora_web_network_button_style")
+)]
+pub fn network_button_style(selected: bool) -> String {
     if selected {
         format!("background:{ACCENT};color:{BACKGROUND};border:1px solid {ACCENT}")
     } else {
         format!("background:{BACKGROUND};color:{TEXT};border:1px solid {ACCENT}")
     }
+}
+
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    unsafe(export_name = "splora_web_page_stylesheet")
+)]
+fn page_stylesheet() -> String {
+    splora_frontend_shared::style_proof::leptos_stylesheet_css()
 }
 
 #[component]
@@ -97,7 +119,6 @@ fn Switcher() -> impl IntoView {
             {labels
                 .into_iter()
                 .map(|(id, label)| {
-                    let network = network;
                     view! {
                         <button
                             style=move || network_button_style(network.get() == id)
@@ -211,6 +232,7 @@ fn schedule_post(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn schedule_block(
     id: String,
     page_start: Option<u32>,
@@ -354,6 +376,16 @@ fn load_entered(
     }
 }
 
+fn search_network_name(network: Network) -> &'static str {
+    match network {
+        Network::Mainnet => "mainnet",
+        Network::Testnet3 => "testnet",
+        Network::Testnet4 => "testnet4",
+        Network::Mutinynet => "signet",
+        Network::Liquid => "liquid",
+    }
+}
+
 #[component]
 fn SearchBox() -> impl IntoView {
     let network = use_context::<RwSignal<Network>>().expect("network");
@@ -371,8 +403,13 @@ fn SearchBox() -> impl IntoView {
                 let text = draft.get_untracked();
                 query.set(text.clone());
                 parts.set(Vec::new());
-                let liquid = network.get_untracked() == Network::Liquid;
-                if let Some(plan) = plan_search_on(&text, liquid) {
+                let current = network.get_untracked();
+                let plan = if current == Network::Liquid {
+                    plan_search_on(&text, true)
+                } else {
+                    plan_search_for(&text, search_network_name(current))
+                };
+                if let Some(plan) = plan {
                     for req in plan.requests {
                         schedule_row(req.path, parts, network);
                     }
@@ -381,11 +418,13 @@ fn SearchBox() -> impl IntoView {
         >
             "Search"
         </button>
-        <div inner_html=move || search_links_markup(&query.get())></div>
         <div inner_html=move || {
-            search_loaded_markup(
+            search_links_for(&query.get(), search_network_name(network.get()))
+        }></div>
+        <div inner_html=move || {
+            search_loaded_for(
                 &query.get(),
-                network.get() == Network::Liquid,
+                search_network_name(network.get()),
                 &parts.get(),
             )
         }></div>
@@ -394,8 +433,10 @@ fn SearchBox() -> impl IntoView {
 
 #[component]
 fn Shell() -> impl IntoView {
+    let stylesheet = page_stylesheet();
     view! {
         <div style=shell_style()>
+            <style>{stylesheet}</style>
             <h1>"Splora"</h1>
             <Switcher/>
             <SearchBox/>
@@ -416,12 +457,11 @@ pub fn looks_like_block_hash(value: &str) -> bool {
 }
 
 fn last_seen_txid(body: &str) -> Option<String> {
-    if let Ok(rows) = splora_frontend_shared::parse_address_txs_summary(body) {
-        if let Some(row) = rows.last() {
-            if !row.txid.is_empty() {
-                return Some(row.txid.clone());
-            }
-        }
+    if let Ok(rows) = splora_frontend_shared::parse_address_txs_summary(body)
+        && let Some(row) = rows.last()
+        && !row.txid.is_empty()
+    {
+        return Some(row.txid.clone());
     }
     parse_transactions_json(body)
         .ok()
@@ -1364,10 +1404,13 @@ fn AddressPage() -> impl IntoView {
                 schedule(req.path, mempool_body, network);
             } else if req.path == address_txs_path(&script) || req.path.ends_with("/txs") {
                 schedule(req.path, txs_body, network);
-            } else if req.path == address_path(&script) {
-                schedule(req.path, stats_body, network);
             } else {
-                schedule(req.path, stats_body, network);
+                let stats = address_path(&script);
+                if req.path == stats {
+                    schedule(stats, stats_body, network);
+                } else {
+                    schedule(req.path, stats_body, network);
+                }
             }
         }
         let summary = address_summary_request(&script);
@@ -1383,7 +1426,15 @@ fn AddressPage() -> impl IntoView {
         }
     });
     view! {
-        <h1>"Address"</h1>
+        <Show
+            when=move || {
+                let addr = params.with(|p| p.get("addr").unwrap_or_default());
+                opened_scripthash(&addr)
+            }
+            fallback=|| view! { <h1>"Address"</h1> }
+        >
+            <h1>"Script hash"</h1>
+        </Show>
         <div inner_html=move || {
             let stats = stats_body.get();
             let txs = txs_body.get();
@@ -2016,10 +2067,8 @@ fn asset_id_from_page_path(path: &str) -> Option<&str> {
     let path = path.trim_end_matches('/');
     let rest = if let Some(rest) = path.strip_prefix("/assets/asset/") {
         rest
-    } else if let Some(rest) = path.strip_prefix("/asset/") {
-        rest
     } else {
-        return None;
+        path.strip_prefix("/asset/")?
     };
     if rest.is_empty() || rest.contains('/') {
         None
@@ -2200,10 +2249,7 @@ pub fn RbfPage() -> impl IntoView {
         .requests
         .into_iter()
         .filter(|request| {
-            matches!(
-                *request,
-                "GET /api/v1/replacements" | "GET /api/v1/fullrbf/replacements"
-            )
+            *request == "GET /api/v1/replacements" || *request == "GET /api/v1/fullrbf/replacements"
         })
         .collect();
     view! {

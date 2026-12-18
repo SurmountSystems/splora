@@ -28,12 +28,11 @@ pub fn paint_details_open_after_click(open: bool) -> bool {
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window, cx| cx.new(|_| DetailsOpenAfterClickView));
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless details open after click window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless details open after click window",
+        );
     });
     splora_frontend_shared::details_open_after_click(open)
 }

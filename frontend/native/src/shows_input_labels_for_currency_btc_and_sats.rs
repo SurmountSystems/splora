@@ -136,19 +136,18 @@ pub fn paint_shows_input_labels_for_currency_btc_and_sats()
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| InputLabelsForCurrencyBtcAndSatsView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless input labels for currency, BTC, and sats window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless input labels for currency, BTC, and sats window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     assert_eq!(
