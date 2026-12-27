@@ -28,12 +28,11 @@ pub fn paint_shows_the_latest_adjustments() -> &'static str {
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window, cx| cx.new(|_| LatestHostView));
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless latest adjustments window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless latest adjustments window",
+        );
     });
     splora_frontend_shared::shows_the_latest_adjustments()
 }

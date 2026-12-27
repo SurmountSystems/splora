@@ -131,12 +131,11 @@ pub fn paint_correctly_formats_when_switching_from_jpy_back_to_usd() -> [Vec<Str
                 slots: slots_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless JPY back to USD switch window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless JPY back to USD switch window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     assert_eq!(

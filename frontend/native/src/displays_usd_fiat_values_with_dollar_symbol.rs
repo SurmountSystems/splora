@@ -130,19 +130,18 @@ pub fn paint_displays_usd_fiat_values_with_dollar_symbol() -> [String; 2] {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| DisplaysUsdFiatValuesWithDollarSymbolView {
                 lines,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless USD fiat dollar-symbol window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless USD fiat dollar-symbol window",
+        );
     });
     let painted = read_laid_out(&texts, &slots);
     assert_eq!(

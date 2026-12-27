@@ -28,7 +28,7 @@ const AFTER: &[&str] = &[
 fn shows_the_new_transaction_pill_when_there_are_new_transactions() {
     let shown = paint(false, false, 1, BEFORE, AFTER);
     assert_eq!(
-        pill_label(&shown).as_deref(),
+        pill_label(&shown),
         Some("6 new transactions"),
         "cy.get('[data-cy=\"new-tx-pill\"]').should('be.visible') with label 6 new transactions, markup was {shown}"
     );
@@ -62,7 +62,7 @@ fn shows_the_new_transaction_pill_when_there_are_new_transactions() {
 
     let one = paint(false, false, 1, BEFORE, &["later-only"]);
     assert_eq!(
-        pill_label(&one).as_deref(),
+        pill_label(&one),
         Some("1 new transaction"),
         "one new id shows the singular pill, markup was {one}"
     );

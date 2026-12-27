@@ -1,10 +1,9 @@
-extern crate error_chain;
 #[macro_use]
 extern crate log;
 
 extern crate electrs;
 
-use error_chain::ChainedError;
+use electrs::errors::ChainedError;
 use serde_json::json;
 use std::process;
 use std::sync::{Arc, RwLock};
@@ -339,6 +338,17 @@ fn run_server(config: Arc<Config>) -> Result<()> {
     Ok(())
 }
 
+fn main() {
+    let config = Arc::new(Config::from_args());
+    if let Err(e) = run_server(config) {
+        error!("server failed: {}", e.display_chain());
+        process::exit(1);
+    }
+    electrs::util::with_spawned_threads(|threads| {
+        debug!("Threads before closing: {:?}", threads);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,15 +448,4 @@ mod tests {
             "stuck join bound must not sleep the 5s watchdog budget in CI"
         );
     }
-}
-
-fn main() {
-    let config = Arc::new(Config::from_args());
-    if let Err(e) = run_server(config) {
-        error!("server failed: {}", e.display_chain());
-        process::exit(1);
-    }
-    electrs::util::with_spawned_threads(|threads| {
-        debug!("Threads before closing: {:?}", threads);
-    });
 }

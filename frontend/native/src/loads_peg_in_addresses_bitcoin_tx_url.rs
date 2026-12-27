@@ -30,12 +30,11 @@ pub fn paint_loads_peg_in_addresses_bitcoin_tx_url(txid: &str, vout: u32) -> Str
         let opened = cx.open_window(options, |_window, cx| {
             cx.new(|_| PegInAddressesBitcoinTxUrlView)
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless peg in addresses bitcoin tx url window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless peg in addresses bitcoin tx url window",
+        );
     });
     splora_frontend_shared::loads_peg_in_addresses_bitcoin_tx_url(txid, vout)
 }

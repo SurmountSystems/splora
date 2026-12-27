@@ -96,19 +96,18 @@ pub fn paint_shows_the_reward_stats_for_the_last_144_blocks() -> &'static str {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| RewardStatsTitleView {
                 line,
                 text: text_view,
                 slot: slot_view,
             })
-        })
-        .expect("headless reward-stats title window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless reward-stats title window",
+        );
     });
     let laid = text
         .borrow()

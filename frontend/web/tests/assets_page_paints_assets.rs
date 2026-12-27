@@ -89,10 +89,10 @@ fn painted_assets_page(page: &str, registry_json: &str) -> String {
     if headings.iter().filter(|text| text.as_str() == WORD).count() == 1 {
         markup.push_str(H1);
     }
-    if page.contains("asset_cards_markup(") {
-        if let Some(cards) = asset_cards_markup(registry_json, true) {
-            markup.push_str(&cards);
-        }
+    if page.contains("asset_cards_markup(")
+        && let Some(cards) = asset_cards_markup(registry_json, true)
+    {
+        markup.push_str(&cards);
     }
     if page.contains("registry_list_markup(") {
         markup.push_str(&registry_list_markup(registry_json, true));
@@ -112,7 +112,7 @@ fn assets_page_paints_assets() {
         !page.contains('?'),
         "AssetsPage read a query string: {page}"
     );
-    let h2s = element_texts(&page, "<h2>", "</h2>");
+    let h2s = element_texts(page, "<h2>", "</h2>");
     assert!(
         !h2s.iter().any(|text| text.as_str() == WORD),
         "an h2 whose text is Assets does not satisfy the heading: {h2s:?}"
@@ -121,7 +121,7 @@ fn assets_page_paints_assets() {
         !page.contains("<h2>Assets</h2>") && !page.contains("<h2>\"Assets\"</h2>"),
         "the markup contains <h2>Assets</h2>: {page}"
     );
-    let markup = painted_assets_page(&page, &registry_json());
+    let markup = painted_assets_page(page, &registry_json());
     assert!(markup.contains(H1), "h1 is absent: {markup}");
     assert_eq!(
         markup.matches(H1).count(),

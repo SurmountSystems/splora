@@ -142,19 +142,18 @@ pub fn paint_load_first_mempool_block_after_skeleton_loads()
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| FirstMempoolBlockClickView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless mempool block click window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless mempool block click window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     LoadFirstMempoolBlockAfterSkeletonLoadsPaint {

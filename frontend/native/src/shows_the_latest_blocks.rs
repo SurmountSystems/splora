@@ -105,12 +105,11 @@ pub fn paint_shows_the_latest_blocks() -> &'static str {
                 slot: slot_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless latest blocks host window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless latest blocks host window",
+        );
     });
     let laid = text
         .borrow()

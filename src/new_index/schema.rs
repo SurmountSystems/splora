@@ -2354,6 +2354,7 @@ mod utxo_delta_tests {
     use crate::chain::{BlockHash, Value};
     use crate::errors::ErrorKind;
     use crate::util::BlockId;
+    #[cfg(not(feature = "liquid"))]
     use bitcoin::hashes::Hash;
     use std::collections::HashMap;
 

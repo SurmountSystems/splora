@@ -44,7 +44,7 @@ fn updates_the_transaction_list_over_time() {
         splora_frontend_shared::updates_the_transaction_list_over_time(&first, &second);
 
     assert!(
-        after_first.len() > 0,
+        !after_first.is_empty(),
         "cy.get('[data-cy=\"transactions-list\"] tr').should('have.length.greaterThan', 0)"
     );
     let before = joined_anchor_text(&after_first);
@@ -59,7 +59,7 @@ fn updates_the_transaction_list_over_time() {
         "expect(visibleText).to.include(markerTxid) where markerTxid is {marker}"
     );
     assert!(
-        after_second.len() > 0,
+        !after_second.is_empty(),
         "the second batch still leaves transaction rows on the list"
     );
 }

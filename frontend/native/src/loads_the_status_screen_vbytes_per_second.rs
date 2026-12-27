@@ -28,12 +28,7 @@ pub fn paint_loads_the_status_screen_vbytes_per_second() -> &'static str {
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window, cx| cx.new(|_| VbytesPerSecondView));
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless vbytes per second window");
+        crate::open_headless::await_open_then_quit(cx, opened, "headless vbytes per second window");
     });
     splora_frontend_shared::loads_the_status_screen_vbytes_per_second()
 }

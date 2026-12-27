@@ -1,0 +1,14 @@
+# cargo-audit ignore list. This version accepts advisory ids only.
+# Links and reasons live in comments, not as ignore values.
+# Yanked checks stay on.
+# Unsound and notice warnings stay visible.
+# Non-paste ignores belong only in frontend/native/.cargo/audit.toml
+# and frontend/native/cargo-deny.toml.
+
+[advisories]
+ignore = [
+    # paste 1.0.15 is unmaintained and has no patched release.
+    # Hunter approved this ignore on 2026-12-15.
+    # See https://github.com/leptos-rs/leptos/issues/3685 (accessed: 2026-12-15).
+    "RUSTSEC-2024-0436",
+]

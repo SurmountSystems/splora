@@ -1,0 +1,12 @@
+# cargo-audit ignore list. This version accepts advisory ids only.
+# Links and reasons live in comments, not as ignore values.
+# Yanked checks stay on.
+
+[advisories]
+ignore = [
+    # Owner-approved permanent paste ignore (dtolnay archived paste).
+    # leptos 0.8.23 still pulls paste 1.0.15. Root Cargo.lock does not.
+    # https://github.com/leptos-rs/leptos/issues/3685
+    # Hunter 2026-12-15.
+    "RUSTSEC-2024-0436",
+]

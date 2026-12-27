@@ -66,6 +66,8 @@ mod official_nodes_status_url;
 mod paths;
 mod pause_icon_updates;
 mod pools_screen;
+mod post_quantum_faq;
+mod pqb;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod regular_tx_unblinding;
@@ -74,6 +76,7 @@ mod screens;
 mod search;
 mod show_empty_unblinded_tx;
 mod show_first_unblinded_vout;
+mod show_full_witness;
 pub mod show_invalid_error_unblinded_tx;
 pub mod show_second_unblinded_vout;
 mod show_unblinded_tx;
@@ -194,6 +197,7 @@ pub use paths::{
 };
 pub use pause_icon_updates::paint_pauses_updates_when_clicking_the_pause_icon;
 pub use pools_screen::pools_screen_markup;
+pub use post_quantum_faq::post_quantum_faq_markup;
 pub use rbf_mobile_details::paint_mobile_rbf_replacement_alert;
 pub use rbf_mobile_tracker::paint_mobile_rbf_tracker_alert;
 pub use regular_tx_unblinding::regular_tx_unblinding_markup;
@@ -227,11 +231,13 @@ pub use screens::{
     txs_outspends_request,
 };
 pub use search::{
-    SearchPlan, address_prefix_markup, plan_search, plan_search_on, search_links_markup,
+    SearchPlan, address_prefix_markup, plan_search, plan_search_for, plan_search_on,
+    search_links_for, search_links_from_hrefs, search_links_markup, search_loaded_for,
     search_loaded_markup, search_result_markup,
 };
 pub use show_empty_unblinded_tx::show_empty_unblinded_tx_markup;
 pub use show_first_unblinded_vout::paint_show_first_unblinded_vout;
+pub use show_full_witness::{opening_tx_details_witness_flags, witness_show_all_markup};
 pub use show_invalid_error_unblinded_tx::paint_show_invalid_error_unblinded_tx;
 pub use show_second_unblinded_vout::paint_show_second_unblinded_vout;
 pub use show_unblinded_tx::show_unblinded_tx_markup;
@@ -428,6 +434,6 @@ fn graphs_empty_child_redirects_to_mempool() {
 
 #[test]
 fn details_open_after_click() {
-    assert_eq!(rows::details_open_after_click(false), true);
-    assert_eq!(rows::details_open_after_click(true), false);
+    assert!(rows::details_open_after_click(false));
+    assert!(!rows::details_open_after_click(true));
 }

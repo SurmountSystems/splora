@@ -165,7 +165,7 @@ fn format_btc_digits_1_2_3(sats: u64) -> String {
     let whole = thousandths / 1_000;
     let frac = (thousandths % 1_000) as u16;
     let whole_text = group_en_us(&whole.to_string());
-    if frac % 10 == 0 {
+    if frac.is_multiple_of(10) {
         format!("{whole_text}.{:02}", frac / 10)
     } else {
         format!("{whole_text}.{frac:03}")

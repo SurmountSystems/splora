@@ -43,7 +43,6 @@ fn windows(markup: &str) -> usize {
 #[test]
 fn typing_tether_usd_requests_the_query_and_opens_one_suggestion_window() {
     let query = "Tether USD";
-    assert!(!query.is_empty());
     let built = assets_registry_search_path(query);
     let q = query_value(&built);
     assert!(

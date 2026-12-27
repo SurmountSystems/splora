@@ -39,11 +39,11 @@ pub fn authorization_header(event_json: &str) -> Result<String, Nip98Error> {
 /// RFC 4648 standard base64 with padding and no line breaks.
 fn standard_base64(input: &[u8]) -> String {
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    let mut chunks = input.chunks_exact(3);
-    for chunk in chunks.by_ref() {
+    let (chunks, rem) = input.as_chunks::<3>();
+    for chunk in chunks {
         push_quantum(&mut out, chunk[0], chunk[1], chunk[2], 4);
     }
-    match chunks.remainder() {
+    match rem {
         [b0] => push_quantum(&mut out, *b0, 0, 0, 2),
         [b0, b1] => push_quantum(&mut out, *b0, *b1, 0, 3),
         _ => {}

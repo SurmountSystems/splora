@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Unlicense
+#
+# Native advisory ignores for crates.io gpui 0.3.0.
+# Paste RUSTSEC-2024-0436 is the owner-approved permanent paste ignore
+# (https://github.com/leptos-rs/leptos/issues/3685; Hunter 2026-12-15).
+# Each TEMPORARY line is dated Hunter 2026-12-15; remove when gpui drops the parent.
+
+[graph]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+version = 2
+ignore = [
+    { id = "RUSTSEC-2024-0436", reason = "owner-approved permanent paste ignore (dtolnay archived paste; https://github.com/leptos-rs/leptos/issues/3685; Hunter 2026-12-15). Not a gpui temporary." },
+    { id = "RUSTSEC-2026-0192", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; ttf-parser ^0.25 via gpui 0.3.0; https://github.com/harfbuzz/ttf-parser/issues/217" },
+    { id = "RUSTSEC-2026-0370", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+    { id = "RUSTSEC-2026-0371", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+    { id = "RUSTSEC-2026-0372", reason = "TEMPORARY, Hunter 2026-12-15, remove when gpui drops it; zbus 5 via gpui_platform_linux 0.3.0 (oo7 + ashpd); https://github.com/z-galaxy/zbus/issues/2043" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "MITNFA",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "Unlicense",
+    "CC0-1.0",
+    "bzip2-1.0.6",
+    "CDLA-Permissive-2.0",
+    "BSL-1.0",
+    # gpui 0.3.0 graph: cbindgen (build-dep of gpui_platform_apple) and dwrote
+    # (zed-font-kit via gpui_renderer_wgpu, which Linux wgpu still names).
+    "MPL-2.0",
+]
+exceptions = [
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    # gpui 0.3.0 Apple platform build-dep (gpui_platform_apple).
+    { allow = ["MPL-2.0"], crate = "cbindgen" },
+    # gpui 0.3.0 via zed-font-kit (macOS DirectWrite + wgpu path).
+    { allow = ["MPL-2.0"], crate = "dwrote" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = [
+    "https://github.com/rust-lang/crates.io-index",
+]
+allow-git = []

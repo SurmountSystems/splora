@@ -235,7 +235,7 @@ fn block_edges_and_details_toggle() {
     assert_eq!(middle.next_height, Some(51));
     assert!(block_details_open(false));
     assert!(!block_details_open(true));
-    assert_eq!(block_details_open(block_details_open(false)), false);
+    assert!(!block_details_open(block_details_open(false)));
 }
 
 #[test]

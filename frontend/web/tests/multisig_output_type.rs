@@ -136,9 +136,7 @@ fn multisig_output_shows_uppercase_type_once() {
         "the Type cell must be MULTISIG, not the lowercase word multisig: {markup}"
     );
     assert!(
-        !class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "multisig"),
+        !class_span_values(&markup, "output-type").contains(&"multisig"),
         "lowercase multisig leaked as the output type: {markup}"
     );
     assert_absent(&markup, "<span class=\"output-type\">multisig</span>");

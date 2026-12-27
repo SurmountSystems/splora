@@ -327,10 +327,12 @@ let
       (toString inst.dbBlockCacheMb)
       "--db-parallelism"
       (toString inst.dbParallelism)
-      "--allow-npubs-file"
-      cfg.allowNpubsFile
       "--rpc-socket-file"
       inst.electrumSocketFile
+    ]
+    ++ optionals (cfg.metadataBackend != "postgresql") [
+      "--allow-npubs-file"
+      cfg.allowNpubsFile
     ]
     ++ optionals (inst.daemonDir != null) [
       "--daemon-dir"
@@ -537,14 +539,30 @@ in
       description = "System group for indexer, queue, and splora-http units.";
     };
 
+    metadataBackend = mkOption {
+      type = types.enum [
+        "postgresql"
+        "files"
+      ];
+      default = "postgresql";
+      description = ''
+        Living allowlist and import queue. postgresql uses tables
+        splora.allowed_npubs and splora.import_queue. File CSV paths are
+        migration inputs only: indexer ExecStart does not get living
+        --allow-npubs-file, and splora-queue does not get living
+        --queue-file. Queue HTTP never writes the allowlist. Approve is
+        the only path from a queue row onto the allowlist.
+      '';
+    };
+
     allowNpubsFile = mkOption {
       type = types.str;
       default = "/var/lib/splora/allow-npubs";
       description = ''
-        Approved npubs, one per line, shared by every instance. The indexer
-        opens it read-only. The writer is splora-import
-        approve|reject|remove with --queue and --allowlist. An empty file
-        means nobody is authorized. This is not the pending queue file.
+        CSV migration input (one npub per line) when metadataBackend is
+        postgresql. Not the living store. When metadataBackend is files,
+        the indexer opens it read-only. An empty allowlist means nobody
+        is authorized. This is not the pending queue file.
       '';
     };
 
@@ -552,9 +570,9 @@ in
       type = types.str;
       default = "/var/lib/splora/queue/import-queue";
       description = ''
-        Pending import-request file written by the queue HTTP service.
-        One line npub,email. Must live in its own directory so splora-queue
-        ReadWritePaths is not the allowlist parent or an indexer dbDir.
+        CSV migration input (npub,email) when metadataBackend is
+        postgresql. Not the living store. Must live in its own directory
+        so a files-backend queue unit cannot write allowNpubsFile.
         Queue HTTP does not write the allowlist.
       '';
     };
@@ -894,7 +912,7 @@ in
             ]
             ++ map lib.escapeShellArg (
               queueListenArgs
-              ++ [
+              ++ optionals (cfg.metadataBackend != "postgresql") [
                 "--queue-file"
                 cfg.queueFile
               ]

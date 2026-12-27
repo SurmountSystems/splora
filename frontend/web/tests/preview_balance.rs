@@ -216,7 +216,6 @@ fn balance_difference_is_signed() {
     );
 }
 
-#[test]
 /// Whole line `Balance 4015` from no-query `GET /address/:address`.
 ///
 /// GPUI `address_screen_paints_balance_line` requires one line equal to

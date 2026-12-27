@@ -102,6 +102,7 @@ pub fn unsigned_get(
     unsigned_method(pubkey, created_at, origin, indexer_path, "GET")
 }
 
+#[allow(clippy::type_complexity)]
 pub fn fetch_indexer(
     signer: Option<&dyn Nip98Signer>,
     origin: &str,
@@ -119,6 +120,7 @@ pub fn fetch_indexer(
     transport(&url, &header)
 }
 
+#[allow(clippy::type_complexity)]
 pub fn post_indexer(
     signer: Option<&dyn Nip98Signer>,
     origin: &str,

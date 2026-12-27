@@ -173,19 +173,18 @@ pub fn measure_desktop_transaction_rbf_bounds() -> DesktopTxRbfBounds {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| DesktopTxRbfView {
                 alert: alert_view,
                 details: details_view,
                 replaced_button: button_view,
             })
-        })
-        .expect("headless desktop replace-by-fee window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless desktop replace-by-fee window",
+        );
     });
     DesktopTxRbfBounds {
         alert: rect_from(alert.borrow().expect("alert bounds were not laid out")),

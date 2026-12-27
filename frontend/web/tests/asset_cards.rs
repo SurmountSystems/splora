@@ -169,7 +169,7 @@ fn named_asset_without_ticker_is_one_card() {
     let markup = asset_cards_markup(&registry_of(&[row]), true).expect("one card");
     let cards = card_fragments(&markup);
     assert_eq!(cards.len(), 1, "{markup}");
-    assert_eq!(visible(&cards[0]), "Bare Name", "{}", cards[0]);
+    assert_eq!(visible(cards[0]), "Bare Name", "{}", cards[0]);
     assert!(
         cards[0].contains(&format!("href=\"/assets/asset/{id}\"")),
         "{}",

@@ -130,6 +130,7 @@ fn shows_the_mined_blocks() {
 
 /// Calls the paint, then the shared function on the same fields.
 /// Equality fails if the paint hard-codes the seven strings.
+#[allow(clippy::too_many_arguments)]
 fn paint_matches_shared(
     height: u64,
     median_fee: u64,

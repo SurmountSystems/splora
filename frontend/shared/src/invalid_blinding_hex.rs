@@ -11,10 +11,7 @@ const INVALID_HEX: &str = "Error: Invalid blinding data (invalid hex)";
 /// return is empty.
 pub fn invalid_blinding_data_hex_error(fragment: &str) -> String {
     let mut parts = fragment.split(',');
-    loop {
-        let Some(_amount) = parts.next() else {
-            break;
-        };
+    while let Some(_amount) = parts.next() {
         for _ in 0..3 {
             let Some(token) = parts.next() else {
                 return INVALID_HEX.to_string();
@@ -30,8 +27,5 @@ pub fn invalid_blinding_data_hex_error(fragment: &str) -> String {
 /// `verifyHex32`: `/^[0-9a-f]{64}$/i`.
 fn is_hex32(token: &str) -> bool {
     let bytes = token.as_bytes();
-    bytes.len() == 64
-        && bytes
-            .iter()
-            .all(|byte| matches!(*byte, b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F'))
+    bytes.len() == 64 && bytes.iter().all(u8::is_ascii_hexdigit)
 }
