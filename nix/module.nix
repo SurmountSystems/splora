@@ -5,13 +5,15 @@
 # by default, local bitcoind / elementsd units built in this project.
 # One indexer process per network. Do not pass npubs on ExecStart.
 # Writes to the allowlist are:
-#   splora-import approve --queue <queueFile> --allowlist <allowNpubsFile> <npub>
-#   splora-import reject --queue <queueFile> <npub>
-#   splora-import remove --allowlist <allowNpubsFile> <npub>
+#   splora-import approve --postgres-url <conninfo> <npub>
+#   splora-import reject --postgres-url <conninfo> <npub>
+#   splora-import remove --postgres-url <conninfo> <npub>
+# File CSV paths remain migration inputs when metadataBackend is postgresql.
+# Files-backend import still uses --queue / --allowlist.
 # Queue HTTP is only the `splora-queue` unit. The binary takes --socket-file
 # or --bind, not both. Prefer --socket-file /run/splora/queue.sock. TCP is
 # --bind from queueListen when queueSocketFile is null. Queue listen is
-# never on indexer ExecStart.
+# never on indexer ExecStart. Default postgresql passes --postgres-url.
 # Pending queue file is CSV npub,email. Allowlist is approved npubs, one per
 # line. splora-queue does not write the allowlist; splora-import does.
 # Mutinynet uses --network signet --magic a5df2dcb.
@@ -327,10 +329,20 @@ let
       (toString inst.dbBlockCacheMb)
       "--db-parallelism"
       (toString inst.dbParallelism)
-      "--allow-npubs-file"
-      cfg.allowNpubsFile
       "--rpc-socket-file"
       inst.electrumSocketFile
+    ]
+    ++ optionals (cfg.metadataBackend == "postgresql") [
+      "--postgres-url"
+      cfg.postgresUrl
+      "--migrate-allow-npubs"
+      cfg.allowNpubsFile
+      "--migrate-queue-file"
+      cfg.queueFile
+    ]
+    ++ optionals (cfg.metadataBackend != "postgresql") [
+      "--allow-npubs-file"
+      cfg.allowNpubsFile
     ]
     ++ optionals (inst.daemonDir != null) [
       "--daemon-dir"
@@ -396,7 +408,8 @@ let
       ++ optional (inst.network == "liquid" && inst.assetDbPath != null) inst.assetDbPath;
       ReadOnlyPaths =
         [ (dirOf cfg.allowNpubsFile) ]
-        ++ optional (inst.daemonDir != null) inst.daemonDir;
+        ++ optional (inst.daemonDir != null) inst.daemonDir
+        ++ optionals (cfg.metadataBackend == "postgresql") [ "/run/postgresql" ];
       MemoryDenyWriteExecute = true;
     }
     // optionalAttrs (inst.memoryMax != null) {
@@ -537,14 +550,41 @@ in
       description = "System group for indexer, queue, and splora-http units.";
     };
 
+    metadataBackend = mkOption {
+      type = types.enum [
+        "postgresql"
+        "files"
+      ];
+      default = "postgresql";
+      description = ''
+        Living allowlist and import queue. postgresql uses tables
+        splora.allowed_npubs and splora.import_queue. File CSV paths are
+        migration inputs only: indexer ExecStart does not get living
+        --allow-npubs-file, and splora-queue does not get living
+        --queue-file. Default postgresql passes --postgres-url (peer
+        auth, no password). Queue HTTP never writes the allowlist.
+        Approve is the only path from a queue row onto the allowlist.
+      '';
+    };
+
+    postgresUrl = mkOption {
+      type = types.str;
+      default = "host=/run/postgresql user=splora_meta dbname=surmount";
+      description = ''
+        libpq conninfo for living metadata (schema splora in database
+        surmount). Unix-socket peer auth as role splora_meta. Must not
+        contain password=.
+      '';
+    };
+
     allowNpubsFile = mkOption {
       type = types.str;
       default = "/var/lib/splora/allow-npubs";
       description = ''
-        Approved npubs, one per line, shared by every instance. The indexer
-        opens it read-only. The writer is splora-import
-        approve|reject|remove with --queue and --allowlist. An empty file
-        means nobody is authorized. This is not the pending queue file.
+        CSV migration input (one npub per line) when metadataBackend is
+        postgresql. Not the living store. When metadataBackend is files,
+        the indexer opens it read-only. An empty allowlist means nobody
+        is authorized. This is not the pending queue file.
       '';
     };
 
@@ -552,9 +592,9 @@ in
       type = types.str;
       default = "/var/lib/splora/queue/import-queue";
       description = ''
-        Pending import-request file written by the queue HTTP service.
-        One line npub,email. Must live in its own directory so splora-queue
-        ReadWritePaths is not the allowlist parent or an indexer dbDir.
+        CSV migration input (npub,email) when metadataBackend is
+        postgresql. Not the living store. Must live in its own directory
+        so a files-backend queue unit cannot write allowNpubsFile.
         Queue HTTP does not write the allowlist.
       '';
     };
@@ -748,6 +788,10 @@ in
           assertion = !(cfg.http.enable && (cfg.http.tlsCertFile == null || cfg.http.tlsKeyFile == null));
           message = "services.splora.http.enable requires http.tlsCertFile and http.tlsKeyFile as filesystem paths to PEM files. Never put PEM bytes in Nix.";
         }
+        {
+          assertion = !(lib.hasInfix "password=" (lib.toLower cfg.postgresUrl));
+          message = "services.splora.postgresUrl must not contain password=.";
+        }
       ]
       ++ lib.mapAttrsToList (name: inst: {
         assertion = inst.httpSocketFile != null || inst.httpAddr != null;
@@ -894,7 +938,11 @@ in
             ]
             ++ map lib.escapeShellArg (
               queueListenArgs
-              ++ [
+              ++ optionals (cfg.metadataBackend == "postgresql") [
+                "--postgres-url"
+                cfg.postgresUrl
+              ]
+              ++ optionals (cfg.metadataBackend != "postgresql") [
                 "--queue-file"
                 cfg.queueFile
               ]
@@ -914,6 +962,7 @@ in
           # not be the allowlist parent or an indexer dbDir. Queue HTTP
           # never writes the allowlist; splora-import does that.
           ReadWritePaths = [ (dirOf cfg.queueFile) ];
+          ReadOnlyPaths = optionals (cfg.metadataBackend == "postgresql") [ "/run/postgresql" ];
           MemoryDenyWriteExecute = true;
         };
       };

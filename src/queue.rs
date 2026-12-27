@@ -6,6 +6,8 @@ use crate::auth::{Allowlist, parse_pubkey_line};
 use crate::http_types::{
     HttpRequest, HttpResponse, full_body, http1_builder_with_header_read_timeout,
 };
+use crate::metadata::MetadataStore;
+use crate::postgres_metadata::PostgresMetadata;
 use clap::{Arg, ArgMatches, Command};
 use serde_derive::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -89,9 +91,10 @@ struct PostBody {
     email: String,
 }
 
-/// In-memory rate counters plus on-disk queue path.
+/// In-memory rate counters plus on-disk queue path or PostgreSQL.
 pub struct QueueStore {
     path: PathBuf,
+    postgres: Option<Arc<PostgresMetadata>>,
     caps: QueueCaps,
     ip_hits: Mutex<HashMap<IpAddr, Vec<u64>>>,
     npub_hits: Mutex<HashMap<[u8; 32], Vec<u64>>>,
@@ -107,6 +110,18 @@ impl QueueStore {
         }
         Ok(QueueStore {
             path,
+            postgres: None,
+            caps,
+            ip_hits: Mutex::new(HashMap::new()),
+            npub_hits: Mutex::new(HashMap::new()),
+            disk: Mutex::new(()),
+        })
+    }
+
+    pub fn open_postgres(pg: Arc<PostgresMetadata>, caps: QueueCaps) -> Result<Self, QueueError> {
+        Ok(QueueStore {
+            path: PathBuf::new(),
+            postgres: Some(pg),
             caps,
             ip_hits: Mutex::new(HashMap::new()),
             npub_hits: Mutex::new(HashMap::new()),
@@ -115,6 +130,16 @@ impl QueueStore {
     }
 
     pub fn load(&self) -> Result<Vec<QueueRow>, QueueError> {
+        if let Some(pg) = &self.postgres {
+            return pg
+                .queue_rows()
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|(_, npub, email)| QueueRow { npub, email })
+                        .collect()
+                })
+                .map_err(|e| QueueError::Io(e.to_string()));
+        }
         load_queue(&self.path)
     }
 
@@ -236,6 +261,18 @@ fn submit_impl(
         }
     }
     let _disk = store.disk.lock().expect("queue disk");
+    if let Some(pg) = &store.postgres {
+        let len = pg.queue_len().map_err(|e| QueueError::Io(e.to_string()))?;
+        if len >= store.caps.max_rows {
+            return Err(QueueError::CapExceeded);
+        }
+        pg.enqueue_email(npub, email)
+            .map_err(|e| QueueError::Io(e.to_string()))?;
+        return Ok(QueueRow {
+            npub: npub.to_string(),
+            email: email.to_string(),
+        });
+    }
     let mut rows = load_queue(&store.path)?;
     if let Some(existing) = rows.iter_mut().find(|r| r.npub == npub) {
         existing.email = email.to_string();
@@ -257,6 +294,27 @@ fn submit_impl(
     rows.push(row.clone());
     write_queue(&store.path, &rows)?;
     Ok(row)
+}
+
+/// Operator: approve via PostgreSQL. Does not write files.
+pub fn approve_postgres(pg: &PostgresMetadata, npub: &str) -> Result<(), QueueError> {
+    let _ = valid_npub(npub)?;
+    pg.approve_npub(npub)
+        .map_err(|e| QueueError::Io(e.to_string()))
+}
+
+/// Operator: reject via PostgreSQL. Does not write the allowlist.
+pub fn reject_postgres(pg: &PostgresMetadata, npub: &str) -> Result<(), QueueError> {
+    let _ = valid_npub(npub)?;
+    pg.reject_npub(npub)
+        .map_err(|e| QueueError::Io(e.to_string()))
+}
+
+/// Operator: remove via PostgreSQL. Never kill splora.
+pub fn remove_postgres(pg: &PostgresMetadata, npub: &str) -> Result<(), QueueError> {
+    let _ = valid_npub(npub)?;
+    pg.remove_allowlist_npub(npub)
+        .map_err(|e| QueueError::Io(e.to_string()))
 }
 
 /// Operator: delete the pending queue line, upsert the RO allowlist, fsync.
@@ -371,7 +429,8 @@ fn json_status(code: u16, msg: &str) -> Response<std::io::Cursor<Vec<u8>>> {
         .with_header(Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap())
 }
 
-/// Clap app for `splora-queue`. `--bind` (TCP) or `--socket-file` (unix), plus `--queue-file`.
+/// Clap app for `splora-queue`. `--bind` (TCP) or `--socket-file` (unix), plus
+/// `--queue-file` (files backend) or `--postgres-url` (living PostgreSQL).
 pub fn queue_cli_app() -> Command {
     Command::new("splora-queue")
         .about("Unauthenticated import-queue HTTP POST. This is not the indexer.")
@@ -396,55 +455,79 @@ pub fn queue_cli_app() -> Command {
             Arg::new("queue-file")
                 .long("queue-file")
                 .num_args(1)
-                .required(true)
+                .required_unless_present("postgres-url")
+                .conflicts_with("postgres-url")
                 .help("Queue CSV path (npub,email per pending line). Sibling .tmp writes go in this directory."),
+        )
+        .arg(
+            Arg::new("postgres-url")
+                .long("postgres-url")
+                .num_args(1)
+                .required_unless_present("queue-file")
+                .conflicts_with("queue-file")
+                .help("libpq conninfo for living queue (schema splora). Must not contain password=."),
         )
 }
 
-/// Clap app for `splora-import approve|reject|remove` with `--queue` / `--allowlist`.
+/// Clap app for `splora-import approve|reject|remove` with `--postgres-url`
+/// or `--queue` / `--allowlist`.
 pub fn import_cli_app() -> Command {
     Command::new("splora-import")
-        .about("Approve, reject, or remove npubs. Writes the read-only allowlist and queue files. Does not kill splora.")
+        .about("Approve, reject, or remove npubs. PostgreSQL is the living store. File flags are the files backend. Does not kill splora.")
         .color(clap::ColorChoice::Never)
         .subcommand(
             Command::new("approve")
-                .about("Delete the queue line, upsert npub into the allowlist, and fsync.")
+                .about("Delete the queue row, upsert npub into the allowlist.")
+                .arg(import_postgres_url_arg())
                 .arg(
                     Arg::new("queue")
                         .long("queue")
                         .num_args(1)
-                        .required(true),
+                        .required_unless_present("postgres-url")
+                        .conflicts_with("postgres-url"),
                 )
                 .arg(
                     Arg::new("allowlist")
                         .long("allowlist")
                         .num_args(1)
-                        .required(true),
+                        .required_unless_present("postgres-url")
+                        .conflicts_with("postgres-url"),
                 )
                 .arg(Arg::new("npub").required(true).index(1)),
         )
         .subcommand(
             Command::new("reject")
-                .about("Delete the queue line. Does not write the allowlist.")
+                .about("Delete the queue row. Does not write the allowlist.")
+                .arg(import_postgres_url_arg())
                 .arg(
                     Arg::new("queue")
                         .long("queue")
                         .num_args(1)
-                        .required(true),
+                        .required_unless_present("postgres-url")
+                        .conflicts_with("postgres-url"),
                 )
                 .arg(Arg::new("npub").required(true).index(1)),
         )
         .subcommand(
             Command::new("remove")
                 .about("Delete npub from the allowlist.")
+                .arg(import_postgres_url_arg())
                 .arg(
                     Arg::new("allowlist")
                         .long("allowlist")
                         .num_args(1)
-                        .required(true),
+                        .required_unless_present("postgres-url")
+                        .conflicts_with("postgres-url"),
                 )
                 .arg(Arg::new("npub").required(true).index(1)),
         )
+}
+
+fn import_postgres_url_arg() -> Arg {
+    Arg::new("postgres-url")
+        .long("postgres-url")
+        .help("libpq conninfo for living metadata (schema splora). Must not contain password=.")
+        .num_args(1)
 }
 
 fn listen_from_matches(m: &ArgMatches) -> Result<QueueListen, QueueError> {
@@ -474,10 +557,33 @@ enum QueueListen {
 /// Parse argv and run the queue HTTP server. Called only from `splora-queue`.
 pub fn run_from_args() -> Result<(), QueueError> {
     let m = queue_cli_app().get_matches();
-    let path = PathBuf::from(m.get_one::<String>("queue-file").unwrap());
+    let caps = QueueCaps::default();
+    let store = queue_store_from_matches(&m, caps)?;
     match listen_from_matches(&m)? {
-        QueueListen::Tcp(bind) => run(bind, path, QueueCaps::default()),
-        QueueListen::Unix(socket) => run_unix(socket, path, QueueCaps::default()),
+        QueueListen::Tcp(bind) => run_store(bind, store),
+        QueueListen::Unix(socket) => run_unix_store(socket, store),
+    }
+}
+
+fn queue_store_from_matches(
+    m: &ArgMatches,
+    caps: QueueCaps,
+) -> Result<Arc<QueueStore>, QueueError> {
+    if let Some(url) = m.get_one::<String>("postgres-url") {
+        if url.to_ascii_lowercase().contains("password=") {
+            return Err(QueueError::Io(
+                "postgres conninfo must not contain password=".into(),
+            ));
+        }
+        let pg =
+            Arc::new(PostgresMetadata::connect(url).map_err(|e| QueueError::Io(e.to_string()))?);
+        Ok(Arc::new(QueueStore::open_postgres(pg, caps)?))
+    } else {
+        let path = PathBuf::from(
+            m.get_one::<String>("queue-file")
+                .ok_or_else(|| QueueError::Io("need --queue-file or --postgres-url".into()))?,
+        );
+        Ok(Arc::new(QueueStore::open(path, caps)?))
     }
 }
 
@@ -485,6 +591,10 @@ pub fn run_from_args() -> Result<(), QueueError> {
 /// Writes only `queue_path` (and its sibling `.tmp`). Does not write the allowlist.
 pub fn run(bind: SocketAddr, queue_path: PathBuf, caps: QueueCaps) -> Result<(), QueueError> {
     let store = Arc::new(QueueStore::open(queue_path, caps)?);
+    run_store(bind, store)
+}
+
+fn run_store(bind: SocketAddr, store: Arc<QueueStore>) -> Result<(), QueueError> {
     let server = Server::http(bind).map_err(|e| QueueError::Io(e.to_string()))?;
     for mut request in server.incoming_requests() {
         let method = request.method().clone();
@@ -531,6 +641,10 @@ pub fn run_unix(
     caps: QueueCaps,
 ) -> Result<(), QueueError> {
     let store = Arc::new(QueueStore::open(queue_path, caps)?);
+    run_unix_store(socket_path, store)
+}
+
+fn run_unix_store(socket_path: PathBuf, store: Arc<QueueStore>) -> Result<(), QueueError> {
     if let Ok(meta) = fs::metadata(&socket_path)
         && meta.file_type().is_socket()
     {
@@ -956,6 +1070,41 @@ mod tests {
         );
     }
 
+    #[test]
+    fn queue_cli_accepts_postgres_url_without_queue_file() {
+        let m = queue_cli_app()
+            .try_get_matches_from(vec![
+                "splora-queue",
+                "--socket-file",
+                "/run/splora/queue.sock",
+                "--postgres-url",
+                "host=/run/postgresql user=splora_meta dbname=surmount",
+            ])
+            .expect("postgresql backend does not require --queue-file");
+        assert!(m.get_one::<String>("queue-file").is_none());
+        assert_eq!(
+            m.get_one::<String>("postgres-url").unwrap(),
+            "host=/run/postgresql user=splora_meta dbname=surmount"
+        );
+    }
+
+    #[test]
+    fn queue_cli_refuses_missing_queue_file_and_postgres_url() {
+        let err = queue_cli_app()
+            .try_get_matches_from(vec![
+                "splora-queue",
+                "--socket-file",
+                "/run/splora/queue.sock",
+            ])
+            .expect_err("need --queue-file or --postgres-url");
+        let msg = format!("{}", err);
+        assert!(
+            msg.contains("queue-file") || msg.contains("postgres-url"),
+            "refuse missing store with a clear error, got: {}",
+            msg
+        );
+    }
+
     /// Named contract: `splora-import` help names approve, reject, remove and
     /// requires `--queue` / `--allowlist` on the subcommands that write those files.
     #[test]
@@ -974,6 +1123,40 @@ mod tests {
                 .is_err()
         );
         let m = import_cli_app()
+            .try_get_matches_from(vec![
+                "splora-import",
+                "approve",
+                "--queue",
+                "/q",
+                "--allowlist",
+                "/a",
+                "npub1abc",
+            ])
+            .expect("file backend approve still works");
+        assert_eq!(
+            m.subcommand_matches("approve")
+                .unwrap()
+                .get_one::<String>("npub")
+                .unwrap(),
+            "npub1abc"
+        );
+        let pg = import_cli_app()
+            .try_get_matches_from(vec![
+                "splora-import",
+                "approve",
+                "--postgres-url",
+                "host=/run/postgresql user=splora_meta dbname=surmount",
+                "npub1abc",
+            ])
+            .expect("postgresql backend does not require --queue / --allowlist");
+        assert_eq!(
+            pg.subcommand_matches("approve")
+                .unwrap()
+                .get_one::<String>("postgres-url")
+                .unwrap(),
+            "host=/run/postgresql user=splora_meta dbname=surmount"
+        );
+        let _keep_old = import_cli_app()
             .try_get_matches_from(vec![
                 "splora-import",
                 "approve",

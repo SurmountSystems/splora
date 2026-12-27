@@ -267,17 +267,25 @@
             let
               s = exec name;
             in
-            countNeedle "--allow-npubs-file" s == 1
+            countNeedle "--postgres-url" s == 1
+            && countNeedle "--allow-npubs-file" s == 0
+            && lib.hasInfix "host=/run/postgresql" s
+            && lib.hasInfix "user=splora_meta" s
+            && lib.hasInfix "dbname=surmount" s
+            && !(lib.hasInfix "password=" s)
             && !(lib.hasInfix "queue --bind" s)
           ) indexerNames;
           queueStart = exec "splora-queue";
           # Default unit prefers unix --socket-file. TCP --bind is only
-          # when queueListen is set (queueSocketFile = null).
+          # when queueListen is set (queueSocketFile = null). Default
+          # postgresql passes --postgres-url, not living --queue-file.
           queueOk =
             lib.hasInfix "splora-queue" queueStart
             && lib.hasInfix "--socket-file" queueStart
             && lib.hasInfix "/run/splora/queue.sock" queueStart
-            && lib.hasInfix "--queue-file" queueStart
+            && lib.hasInfix "--postgres-url" queueStart
+            && lib.hasInfix "user=splora_meta" queueStart
+            && !(lib.hasInfix "--queue-file" queueStart)
             && !(lib.hasInfix "--bind" queueStart)
             && !(lib.hasInfix " queue " (" " + queueStart + " "));
           allowParent = lib.any (p: p == "/var/lib/splora") (

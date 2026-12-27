@@ -81,8 +81,14 @@ pub struct Config {
     pub electrum_haproxy_depth: usize,
     pub electrum_connections_per_client: usize,
     pub electrum_public_hosts: Option<crate::electrum::ServerHosts>,
-    /// Path to the read-only npub allowlist file. None means nobody is authorized.
+    /// Path to the read-only npub allowlist file. Missing this and --postgres-url refuses start.
     pub allow_npubs_file: Option<PathBuf>,
+    /// libpq conninfo for living metadata (schema splora). Must not contain password=.
+    pub postgres_url: Option<String>,
+    /// CSV migration input into splora.allowed_npubs. Not the living store.
+    pub migrate_allow_npubs: Option<PathBuf>,
+    /// CSV migration input into splora.import_queue. Not the living store.
+    pub migrate_queue_file: Option<PathBuf>,
     /// When true, health routes may be served without NIP-98.
     pub public_health: bool,
 
@@ -389,6 +395,24 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
                     .num_args(1)
                     .required(false)
             ).arg(
+                Arg::new("postgres_url")
+                    .long("postgres-url")
+                    .help("libpq conninfo for living metadata (schema splora). Unix peer auth. Must not contain password=.")
+                    .num_args(1)
+                    .required(false)
+            ).arg(
+                Arg::new("migrate_allow_npubs")
+                    .long("migrate-allow-npubs")
+                    .help("CSV migration input into splora.allowed_npubs. Not the living store.")
+                    .num_args(1)
+                    .required(false)
+            ).arg(
+                Arg::new("migrate_queue_file")
+                    .long("migrate-queue-file")
+                    .help("CSV migration input into splora.import_queue. Not the living store.")
+                    .num_args(1)
+                    .required(false)
+            ).arg(
                 Arg::new("public_health")
                     .long("public-health")
                     .action(ArgAction::SetTrue)
@@ -690,6 +714,9 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
 
             electrum_public_hosts,
             allow_npubs_file: clap_opt(&m, "allow_npubs_file").map(PathBuf::from),
+            postgres_url: clap_opt(&m, "postgres_url").map(str::to_owned),
+            migrate_allow_npubs: clap_opt(&m, "migrate_allow_npubs").map(PathBuf::from),
+            migrate_queue_file: clap_opt(&m, "migrate_queue_file").map(PathBuf::from),
             public_health: m.get_flag("public_health"),
             #[cfg(feature = "electrum-discovery")]
             electrum_announce: m.get_flag("electrum_announce"),
@@ -783,6 +810,7 @@ mod tests {
     fn help_source_lists_http_wire_flags_not_allow_npubs_list() {
         let help = clap_long_help();
         assert!(help.contains("--allow-npubs-file"));
+        assert!(help.contains("--postgres-url"));
         assert!(help.contains("--db-block-cache-mb"));
         assert!(
             help.contains("default 24"),
@@ -828,6 +856,10 @@ mod tests {
         assert!(src.contains("getExe' cfg.package \"splora-queue\""));
         assert!(src.contains("splora-import"));
         assert!(!src.contains("\"queue\"\n            \"--bind\""));
+        assert!(src.contains("--postgres-url"));
+        assert!(src.contains("user=splora_meta"));
+        assert!(src.contains("dbname=surmount"));
+        assert!(src.contains("host=/run/postgresql"));
     }
 
     /// Named contract: default queue file is not in the allowlist parent, so
@@ -868,6 +900,8 @@ mod tests {
         assert!(src.contains("lib.hasInfix \"--socket-file\" queueStart"));
         assert!(src.contains("lib.hasInfix \"/run/splora/queue.sock\" queueStart"));
         assert!(src.contains("!(lib.hasInfix \"--bind\" queueStart)"));
+        assert!(src.contains("lib.hasInfix \"--postgres-url\" queueStart"));
+        assert!(src.contains("!(lib.hasInfix \"--queue-file\" queueStart)"));
     }
 
     /// Named contract: rustc 1.100.0, edition 2024. System RocksDB is on

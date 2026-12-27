@@ -89,6 +89,9 @@ page_size = "0.6.0"
 # Text exposition only. Default `protobuf` pulled protobuf 2.28.0 (RUSTSEC-2024-0437).
 prometheus = { version = "0.14.0", default-features = false }
 ppp = "2.3.0"
+# Sync client. Unix peer auth. No libpq. Conninfo must not carry password=.
+# `postgres` 0.19 has no `runtime` feature (that is tokio-postgres).
+postgres = "0.19"
 rayon = "1.12.0"
 rocksdb = "0.24.0"
 serde = "1.0.229"
