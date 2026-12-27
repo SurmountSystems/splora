@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::errors::ChainedError;
 use bitcoin::hashes::{Hash, sha256d::Hash as Sha256dHash};
-use error_chain::ChainedError;
 use hex;
 use ppp::PartialResult;
 use serde_json::{Value, from_str};
@@ -39,6 +39,8 @@ use crate::util::{
 
 const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::new(1, 4);
 const MAX_HEADERS: usize = 2016;
+const MAX_BATCH: usize = 150;
+const MAX_CHECKPOINT_PROOFS_PER_BATCH: usize = 20;
 
 #[cfg(feature = "electrum-discovery")]
 use crate::electrum::DiscoveryManager;
@@ -133,6 +135,7 @@ fn get_status_hash(txs: Vec<(Txid, Option<BlockId>)>, query: &Query) -> Option<F
 #[repr(i16)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum JsonRpcV2Error {
+    ServerBusy = 2,
     ParseError = -32700,
     InvalidRequest = -32600,
     MethodNotFound = -32601,
@@ -575,6 +578,9 @@ impl Connection {
         // TODO: return application errors should be sent to the client
         Ok(match result {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err(e) if matches!(e.kind(), ErrorKind::HeaderProofBusy) => {
+                json_rpc_error(e, Some(id), JsonRpcV2Error::ServerBusy)
+            }
             Err(e) => {
                 warn!(
                     "rpc #{} {} {:?} failed: {}",
@@ -743,7 +749,7 @@ impl Connection {
                         Message::Proxy(addresses) => {
                             self.set_proxy_client(addresses);
                             if let Err(e) = self.register_client() {
-                                info!("[{}] {}", self.client_string(), e);
+                                error!("[{}] {}", self.client_string(), e);
                                 self.chan.close();
                                 return Ok(());
                             }
@@ -767,13 +773,7 @@ impl Connection {
     fn handle_line(&mut self, line: &str) -> Value {
         if let Ok(json_value) = from_str(line) {
             match json_value {
-                Value::Array(mut arr) => {
-                    for cmd in &mut arr {
-                        // Replace each cmd with its response in-memory.
-                        *cmd = self.handle_value(cmd);
-                    }
-                    Value::Array(arr)
-                }
+                Value::Array(arr) => handle_batch(arr, |cmd| self.handle_value(cmd)),
                 cmd => self.handle_value(&cmd),
             }
         } else {
@@ -1002,17 +1002,86 @@ impl Connection {
     }
 }
 
+fn requests_checkpoint_proof(cmd: &Value) -> bool {
+    matches!(
+        cmd.get("method").and_then(Value::as_str),
+        Some("blockchain.block.header" | "blockchain.block.headers")
+    ) && cmd
+        .get("params")
+        .and_then(Value::as_array)
+        .is_some_and(|params| params.get(1).is_some())
+}
+
+fn handle_batch(mut commands: Vec<Value>, mut handle: impl FnMut(&Value) -> Value) -> Value {
+    if commands.len() > MAX_BATCH {
+        return json_rpc_error(
+            format!("Batch exceeds {MAX_BATCH} requests"),
+            None,
+            JsonRpcV2Error::InvalidRequest,
+        );
+    }
+    if commands.len() > MAX_CHECKPOINT_PROOFS_PER_BATCH
+        && commands
+            .iter()
+            .filter(|cmd| requests_checkpoint_proof(cmd))
+            .count()
+            > MAX_CHECKPOINT_PROOFS_PER_BATCH
+    {
+        return json_rpc_error(
+            format!("Batch exceeds {MAX_CHECKPOINT_PROOFS_PER_BATCH} checkpoint proofs"),
+            None,
+            JsonRpcV2Error::InvalidRequest,
+        );
+    }
+    for cmd in &mut commands {
+        *cmd = handle(cmd);
+    }
+    Value::Array(commands)
+}
+
+#[test]
+fn batch_limit_allows_wallet_sync() {
+    let batch: Vec<_> = (0..150)
+        .map(|i| json!({"id": i, "method": "server.ping"}))
+        .collect();
+    for size in [1, 20, 150] {
+        let response = handle_batch(batch[..size].to_vec(), |cmd| cmd["id"].clone());
+        assert_eq!(response.as_array().unwrap().len(), size);
+    }
+    let err = handle_batch(vec![Value::Null; 151], |_| unreachable!());
+    assert_eq!(err["error"]["code"], -32600);
+}
+
+#[test]
+fn checkpoint_limit_covers_both_methods_before_dispatch() {
+    let batch: Vec<_> = (0..21)
+        .map(|i| {
+            json!({
+                "id": i,
+                "method": if i % 2 == 0 {
+                    "blockchain.block.header"
+                } else {
+                    "blockchain.block.headers"
+                },
+                "params": [i, 1]
+            })
+        })
+        .collect();
+    assert_eq!(
+        handle_batch(batch[..20].to_vec(), Value::clone),
+        Value::Array(batch[..20].to_vec())
+    );
+    let err = handle_batch(batch, |_| unreachable!());
+    assert_eq!(err["error"]["code"], -32600);
+}
+
 /// Handle one Electrum JSON-RPC HTTP body (a single object or a JSON-RPC batch).
 /// Does not bind TCP. Production Electrum is this adapter plus `--rpc-socket-file`.
 /// Subscriptions are not available over HTTP; those stay on the unix socket session.
 pub fn handle_http_jsonrpc_body(query: &Query, body: &str) -> Value {
     match from_str::<Value>(body) {
-        Ok(Value::Array(arr)) => Value::Array(
-            arr.into_iter()
-                .map(|cmd| handle_http_jsonrpc_value(query, cmd))
-                .collect(),
-        ),
-        Ok(cmd) => handle_http_jsonrpc_value(query, cmd),
+        Ok(Value::Array(arr)) => handle_batch(arr, |cmd| handle_http_jsonrpc_value(query, cmd)),
+        Ok(cmd) => handle_http_jsonrpc_value(query, &cmd),
         Err(err) => json_rpc_error(
             format!("Invalid JSON: {err}"),
             None,
@@ -1021,7 +1090,7 @@ pub fn handle_http_jsonrpc_body(query: &Query, body: &str) -> Value {
     }
 }
 
-fn handle_http_jsonrpc_value(query: &Query, value: Value) -> Value {
+fn handle_http_jsonrpc_value(query: &Query, value: &Value) -> Value {
     match (
         value.get("method"),
         value.get("params").unwrap_or(&json!([])),
@@ -1092,8 +1161,8 @@ fn handle_http_jsonrpc_value(query: &Query, value: Value) -> Value {
                 Err(e) => json_rpc_error(e, Some(id), code),
             }
         }
-        (_, _, Some(id)) => json_rpc_error(&value, Some(id), JsonRpcV2Error::InvalidRequest),
-        _ => json_rpc_error(&value, None, JsonRpcV2Error::InvalidRequest),
+        (_, _, Some(id)) => json_rpc_error(value, Some(id), JsonRpcV2Error::InvalidRequest),
+        _ => json_rpc_error(value, None, JsonRpcV2Error::InvalidRequest),
     }
 }
 
@@ -1313,7 +1382,7 @@ impl RPC {
 
                     // Enforce maximum connection limit
                     if threads.len() >= max_clients {
-                        warn!(
+                        error!(
                             "[{}] rejecting connection: max clients reached ({}/{})",
                             stream.addr_string(),
                             threads.len(),

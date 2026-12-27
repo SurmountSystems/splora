@@ -28,12 +28,11 @@ pub fn paint_loads_the_status_screen_weight_units_per_second() -> &'static str {
             ..Default::default()
         };
         let opened = cx.open_window(options, |_window, cx| cx.new(|_| WeightUnitsPerSecondView));
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless weight units per second window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless weight units per second window",
+        );
     });
     splora_frontend_shared::loads_the_status_screen_weight_units_per_second()
 }

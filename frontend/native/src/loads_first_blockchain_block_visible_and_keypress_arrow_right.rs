@@ -162,19 +162,18 @@ pub fn paint_loads_first_blockchain_block_visible_and_keypress_arrow_right()
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| FirstBlockchainBlockArrowRightView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless first blockchain block arrow right window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless first blockchain block arrow right window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     LoadsFirstBlockchainBlockArrowRightPaint {

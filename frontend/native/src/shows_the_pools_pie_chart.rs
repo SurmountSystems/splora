@@ -105,12 +105,11 @@ pub fn paint_shows_the_pools_pie_chart() -> &'static str {
                 slot: slot_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless pools pie chart host window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless pools pie chart host window",
+        );
     });
     let laid = text
         .borrow()

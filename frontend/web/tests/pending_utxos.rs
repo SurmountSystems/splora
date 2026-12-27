@@ -10,6 +10,7 @@ use splora_web::{address_rows_markup, scripthash_markup};
 const CHAIN_SUMS: &str = r#","funded_txo_sum":5000,"spent_txo_sum":1000"#;
 const MEMPOOL_SUMS: &str = r#","funded_txo_sum":20,"spent_txo_sum":250"#;
 
+#[allow(clippy::too_many_arguments)]
 fn stats_body(
     key: &str,
     value: &str,

@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Unlicense
+#
+# cargo-audit 0.22.1 accepts advisory ids only. Reasons live in these comments.
+# Paste RUSTSEC-2024-0436 is the owner-approved permanent paste ignore
+# (https://github.com/leptos-rs/leptos/issues/3685; Hunter 2026-12-15).
+# Each TEMPORARY ignore is dated Hunter 2026-12-15; remove when gpui drops the parent.
+
+[advisories]
+ignore = [
+    # Owner-approved permanent paste ignore (dtolnay archived paste).
+    # https://github.com/leptos-rs/leptos/issues/3685
+    # Hunter 2026-12-15. Not a gpui temporary.
+    "RUSTSEC-2024-0436",
+    # TEMPORARY, Hunter 2026-12-15, remove when gpui drops the parent.
+    # ttf-parser ^0.25. Parent: gpui 0.3.0 (also gpui_renderer_wgpu via fontdb).
+    # https://github.com/harfbuzz/ttf-parser/issues/217
+    "RUSTSEC-2026-0192",
+    # TEMPORARY, Hunter 2026-12-15, remove when gpui drops the parent.
+    # zbus 5 / zbus_names / zvariant_derive.
+    # Parent: gpui_platform_linux 0.3.0 via ashpd 0.13.13 and accesskit_unix
+    # (oo7 0.7.3 pulls ashpd 0.14.3 / zbus 6 on the same Linux backend).
+    # https://github.com/z-galaxy/zbus/issues/2043
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0372",
+]

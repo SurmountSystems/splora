@@ -132,7 +132,7 @@ impl CarbonadoNamespace for MemoryCarbonado {
     fn put(&self, namespace: &str, key: &str, value: &[u8]) -> io::Result<()> {
         self.inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "carbonado lock poisoned"))?
+            .map_err(|_| io::Error::other("carbonado lock poisoned"))?
             .insert((namespace.to_string(), key.to_string()), value.to_vec());
         Ok(())
     }
@@ -141,7 +141,7 @@ impl CarbonadoNamespace for MemoryCarbonado {
         Ok(self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "carbonado lock poisoned"))?
+            .map_err(|_| io::Error::other("carbonado lock poisoned"))?
             .get(&(namespace.to_string(), key.to_string()))
             .cloned())
     }
@@ -192,13 +192,13 @@ pub fn restore_checkpoint<S: CarbonadoNamespace>(
             rebuild: true,
         });
     }
-    if let Some(tip) = recorded_tip_hash {
-        if parsed.tip_hash != tip {
-            return Ok(RestoreOutcome {
-                checkpoint: Some(parsed),
-                rebuild: true,
-            });
-        }
+    if let Some(tip) = recorded_tip_hash
+        && parsed.tip_hash != tip
+    {
+        return Ok(RestoreOutcome {
+            checkpoint: Some(parsed),
+            rebuild: true,
+        });
     }
     Ok(RestoreOutcome {
         checkpoint: Some(parsed),

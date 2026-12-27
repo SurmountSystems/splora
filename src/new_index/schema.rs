@@ -204,6 +204,7 @@ impl From<&Config> for IndexerConfig {
 
 pub struct ChainQuery {
     store: Arc<Store>, // TODO: should be used as read-only
+    pub(crate) header_proofs: crate::util::electrum_merkle::HeaderProofCache,
     daemon: Arc<Daemon>,
     light_mode: bool,
     duration: HistogramVec,
@@ -478,6 +479,7 @@ impl ChainQuery {
     pub fn new(store: Arc<Store>, daemon: Arc<Daemon>, config: &Config, metrics: &Metrics) -> Self {
         ChainQuery {
             store,
+            header_proofs: Default::default(),
             daemon,
             light_mode: config.light_mode,
             network: config.network_type,
@@ -1128,6 +1130,10 @@ impl ChainQuery {
             .unwrap()
             .header_by_blockhash(hash)
             .map(|header| header.height())
+    }
+
+    pub(crate) fn header_snapshot(&self) -> std::sync::RwLockReadGuard<'_, HeaderList> {
+        self.store.indexed_headers.read().unwrap()
     }
 
     pub fn header_by_height(&self, height: usize) -> Option<HeaderEntry> {
@@ -2354,6 +2360,7 @@ mod utxo_delta_tests {
     use crate::chain::{BlockHash, Value};
     use crate::errors::ErrorKind;
     use crate::util::BlockId;
+    #[cfg(not(feature = "liquid"))]
     use bitcoin::hashes::Hash;
     use std::collections::HashMap;
 

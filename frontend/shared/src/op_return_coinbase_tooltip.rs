@@ -16,7 +16,7 @@ pub fn check_op_return_coinbase_tooltip(scriptsig: &str) -> String {
     }
     let bytes = parse_hex_windows(chosen);
     let bytes = strip_one_leading_bom(&bytes);
-    let decoded = utf8_without_ill_formed(&bytes);
+    let decoded = utf8_without_ill_formed(bytes);
     decoded.replace('\u{FFFD}', "").replace("\\0", "")
 }
 

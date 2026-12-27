@@ -136,9 +136,7 @@ fn empty_output_shows_uppercase_type_once() {
         "the Type cell must be EMPTY, not the lowercase word empty: {markup}"
     );
     assert!(
-        !class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "empty"),
+        !class_span_values(&markup, "output-type").contains(&"empty"),
         "lowercase empty leaked as the output type: {markup}"
     );
     assert_absent(&markup, "<span class=\"output-type\">empty</span>");

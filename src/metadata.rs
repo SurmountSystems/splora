@@ -78,7 +78,7 @@ impl MemoryMetadata {
         let fetched = *self
             .fetched_at
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fetched_at lock poisoned"))?;
+            .map_err(|_| io::Error::other("fetched_at lock poisoned"))?;
         if fetched.elapsed() > FRESHNESS {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -92,24 +92,20 @@ impl MemoryMetadata {
         let mut fail = self
             .fail_next_commit
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fail_next_commit lock poisoned"))?;
+            .map_err(|_| io::Error::other("fail_next_commit lock poisoned"))?;
         if *fail {
             *fail = false;
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "injected commit failure",
-            ));
+            return Err(io::Error::other("injected commit failure"));
         }
         let mut inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         *inner = next;
         *self
             .fetched_at
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fetched_at lock poisoned"))? =
-            Instant::now();
+            .map_err(|_| io::Error::other("fetched_at lock poisoned"))? = Instant::now();
         Ok(())
     }
 }
@@ -119,7 +115,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         for npub in parse_npub_lines(allow_npubs_path)? {
             next.allowlist.insert(npub);
@@ -140,7 +136,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         if inner.allowlist.is_empty() {
             return Ok(false);
         }
@@ -152,7 +148,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         let row = next
             .queue
@@ -168,7 +164,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         let id = next.next_queue_id;
         next.next_queue_id += 1;
@@ -188,7 +184,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.queue.len())
     }
 
@@ -197,7 +193,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         let mut v: Vec<String> = inner.allowlist.iter().cloned().collect();
         v.sort();
         Ok(v)
@@ -208,7 +204,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.auth_version)
     }
 
@@ -217,7 +213,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.queue.values().any(|r| r.npub == npub))
     }
 }

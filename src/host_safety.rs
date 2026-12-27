@@ -1,6 +1,5 @@
 //! Independent host indexers and public ingress that never publishes chain RPC.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -54,6 +53,7 @@ impl PublishedIngress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn splora_hosts_independent() {

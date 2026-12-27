@@ -130,19 +130,14 @@ pub fn paint_displays_jpy_fiat_values_without_decimals() -> [String; 2] {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| DisplaysJpyFiatValuesWithoutDecimalsView {
                 lines,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless JPY fiat window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(cx, opened, "headless JPY fiat window");
     });
     let painted = read_laid_out(&texts, &slots);
     assert_eq!(

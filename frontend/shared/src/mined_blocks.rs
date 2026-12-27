@@ -22,6 +22,11 @@
 /// and `clock_unix` are both unix seconds, so the phrase does not read the
 /// wall clock. `pool_name` is the visible pool name, not a slug looked up
 /// from a pool list.
+///
+/// Eight arguments match the seven visible strings plus the two unix clocks
+/// that `format_since` needs. A params struct would rewrite this public
+/// function and every web, native, and test call site.
+#[allow(clippy::too_many_arguments)]
 pub fn shows_the_mined_blocks(
     height: u64,
     median_fee: u64,

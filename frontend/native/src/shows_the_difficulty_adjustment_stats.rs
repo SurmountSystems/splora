@@ -97,19 +97,18 @@ pub fn paint_shows_the_difficulty_adjustment_stats() -> &'static str {
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| DifficultyAdjustmentHostView {
                 line,
                 text: text_view,
                 slot: slot_view,
             })
-        })
-        .expect("headless difficulty adjustment host window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless difficulty adjustment host window",
+        );
     });
     let laid = text
         .borrow()

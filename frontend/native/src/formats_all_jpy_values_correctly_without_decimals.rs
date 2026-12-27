@@ -125,19 +125,18 @@ pub fn paint_formats_all_jpy_values_correctly_without_decimals() -> Vec<String> 
             focus: false,
             ..Default::default()
         };
-        cx.open_window(options, move |_window, cx| {
+        let opened = cx.open_window(options, move |_window, cx| {
             cx.new(|_| FormatsAllJpyValuesView {
                 lines: lines_view,
                 texts: texts_view,
                 slots: slots_view,
             })
-        })
-        .expect("headless formats all JPY values window");
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
+        });
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless formats all JPY values window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     assert_eq!(

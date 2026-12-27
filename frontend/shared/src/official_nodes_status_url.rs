@@ -51,7 +51,7 @@ fn hostname_of(host_host: &str) -> &str {
         None => after_scheme,
     };
     let end = after_userinfo
-        .find(|unit: char| unit == '/' || unit == '?' || unit == '#' || unit == ':')
+        .find(['/', '?', '#', ':'])
         .unwrap_or(after_userinfo.len());
     &after_userinfo[..end]
 }

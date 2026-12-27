@@ -187,9 +187,9 @@ fn sha256(message: &[u8]) -> [u8; 32] {
         data.push(0);
     }
     data.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in data.chunks_exact(64) {
+    for chunk in data.as_chunks::<64>().0 {
         let mut words = [0u32; 64];
-        for (index, block) in chunk.chunks_exact(4).take(16).enumerate() {
+        for (index, block) in chunk.as_chunks::<4>().0.iter().take(16).enumerate() {
             words[index] = u32::from_be_bytes([block[0], block[1], block[2], block[3]]);
         }
         for index in 16..64 {

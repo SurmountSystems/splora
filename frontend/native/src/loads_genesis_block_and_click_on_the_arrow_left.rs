@@ -168,12 +168,11 @@ pub fn paint_loads_genesis_block_and_click_on_the_arrow_left()
                 slots: slots_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless genesis block click arrow left window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless genesis block click arrow left window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     let laid: Vec<&str> = visible_text.lines().collect();

@@ -13,7 +13,7 @@ pub fn dashboard_paths() -> [&'static str; 5] {
 }
 
 pub fn block_txs_path(hash: &str, start: u32) -> Result<String, &'static str> {
-    if start % 25 != 0 {
+    if !start.is_multiple_of(25) {
         return Err("page start must be a multiple of 25");
     }
     Ok(splora_frontend_shared::block_txs_start_index_path(
@@ -132,13 +132,13 @@ fn is_one_doc_segment(segment: &str) -> bool {
 /// Compiled page text. Static docs routes do not ask the indexer for a body.
 /// A concrete `/docs/api/:type` segment is the same static page, not a proxy.
 pub fn static_page_requests(route: &str) -> Vec<IndexerRequest> {
-    if static_page_routes().iter().any(|known| *known == route) {
+    if static_page_routes().contains(&route) {
         return Vec::new();
     }
-    if let Some(segment) = route.strip_prefix("/docs/api/") {
-        if is_one_doc_segment(segment) {
-            return Vec::new();
-        }
+    if let Some(segment) = route.strip_prefix("/docs/api/")
+        && is_one_doc_segment(segment)
+    {
+        return Vec::new();
     }
     Vec::new()
 }

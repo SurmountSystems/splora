@@ -136,9 +136,7 @@ fn v0_p2wsh_output_shows_uppercase_type_once() {
         "the Type cell must be V0_P2WSH, not the lowercase word v0_p2wsh: {markup}"
     );
     assert!(
-        !class_span_values(&markup, "output-type")
-            .iter()
-            .any(|value| *value == "v0_p2wsh"),
+        !class_span_values(&markup, "output-type").contains(&"v0_p2wsh"),
         "lowercase v0_p2wsh leaked as the output type: {markup}"
     );
     assert_absent(&markup, "<span class=\"output-type\">v0_p2wsh</span>");

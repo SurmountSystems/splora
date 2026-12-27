@@ -140,12 +140,11 @@ pub fn paint_displays_jpy_price_without_decimals_after_switching_currency(
                 slots: slots_view,
             })
         });
-        cx.quit();
-        cx.spawn(async move |cx: &mut gpui::AsyncApp| {
-            cx.update(|app| app.quit());
-        })
-        .detach();
-        opened.expect("headless JPY calculator price window");
+        crate::open_headless::await_open_then_quit(
+            cx,
+            opened,
+            "headless JPY calculator price window",
+        );
     });
     let (visible_text, row_heights) = read_laid_out(&texts, &slots);
     assert_eq!(
