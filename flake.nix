@@ -10,39 +10,42 @@
     self.submodules = true;
 
     # Pin input URLs to full revs (surmount-server determinate-nix style).
-    # nixos-unstable 39b5f66b5e5b20ccd09f8bb68dfb44126068fe94, read 2026-12-15
-    # (commit date 2026-12-13). Subject: kanidm_1_10: remove EOL release
-    # (#601934). Do not float nixos-unstable.
-    nixpkgs.url = "github:NixOS/nixpkgs/39b5f66b5e5b20ccd09f8bb68dfb44126068fe94";
+    # nixos-unstable cdaea047fcab9e534ffff5011e32872ec500665d, read 2026-12-26
+    # (commit date 2026-12-24). Subject: mtr: fix build on darwin and
+    # modernize (#606959). Do not float nixos-unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/cdaea047fcab9e534ffff5011e32872ec500665d";
 
-    # rust-overlay e26da0b6ef2c5113ebfbfb137d1df67d9804a19b, read 2026-12-15
-    # (commit date 2026-12-15). Subject: manifest: update.
-    # Confirmed manifests/stable/1.100.1.nix exists on this rev
-    # (`v="1.100.1"`). Do not float master.
+    # rust-overlay d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3, read 2026-12-26
+    # (commit date 2026-12-24). Subject: manifest: update.
+    # Confirmed manifests/stable/1.101.0.nix exists on this rev
+    # (`v="1.101.0"`). Do not float master.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay/e26da0b6ef2c5113ebfbfb137d1df67d9804a19b";
+      url = "github:oxalica/rust-overlay/d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Crane 5b11710bb76ad7a97764dc630775a89d34d8c019, read 2026-12-15
-    # (commit date 2026-12-01). Subject: chore(deps): bump
-    # github/codeql-action/upload-sarif from 4.39.1 to 4.39.5 (#1103).
-    crane.url = "github:ipetkov/crane/5b11710bb76ad7a97764dc630775a89d34d8c019";
+    # Crane d34be037e76a38deabf3b0e5605781e667f806f0, read 2026-12-26
+    # (commit date 2026-12-18). Subject: Update internal flake.lock
+    # (#1109). Do not float master.
+    crane.url = "github:ipetkov/crane/d34be037e76a38deabf3b0e5605781e667f806f0";
 
     # Blockstream Liquid asset registry data only.
-    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-15
+    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-26
     # (commit date 2026-12-06). Subject: add asset 6194b7f0...
+    # HEAD still this rev on 2026-12-26.
     asset-registry = {
       url = "github:Blockstream/asset_registry_db/9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24";
       flake = false;
     };
 
-    # mempool/mempool 8fea1d5924768ec8001b46316738118b779cf46f,
-    # read 2026-12-16 (commit date 2026-12-14). Same gitlink as
-    # ref/mempool. frontend/shared style_catalog and style_scan read
-    # frontend/src scss. flake `self` gitlink is empty.
+    # mempool/mempool 9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c,
+    # read 2026-12-26 (commit date 2026-12-26). Same gitlink as
+    # ref/mempool. Subject: Merge pull request #7083 from
+    # mempool/mononaut/stale-block-parent-lookups. frontend/shared
+    # style_catalog and style_scan read frontend/src scss. flake
+    # `self` gitlink is empty.
     mempool = {
-      url = "github:mempool/mempool/8fea1d5924768ec8001b46316738118b779cf46f";
+      url = "github:mempool/mempool/9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c";
       flake = false;
     };
   };
@@ -79,26 +82,27 @@
           # Linux default profile sets enableLibsecret. That wraps cargo
           # with libsecret, whose build inputs pull gjs, gtk, sassc, and
           # libsass. Offline locked builds do not use that credential helper.
-          rustToolchain = pkgs.rust-bin.stable."1.100.1".default.override {
+          rustToolchain = pkgs.rust-bin.stable."1.101.0".default.override {
             enableLibsecret = false;
             extensions = [
               "clippy"
               "rustfmt"
             ];
+            targets = [ "wasm32-unknown-unknown" ];
           };
           craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
           # Link nixpkgs rocksdb. Use clang / default ld. Never gcc
           # -fuse-ld= plus a mold store path. Mold stays off.
-          # src/config.rs packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb
-          # asserts rustc 1.100.1 and useSystemRocksdb = true. ELF NEEDED
+          # src/config.rs packaging_pins_rust_1_101_0_edition_2024_and_system_rocksdb
+          # asserts rustc 1.101.0 and useSystemRocksdb = true. ELF NEEDED
           # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
           # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.
           # Crane must not copy it: after vendor, cargo would still query
           # index.crates.menhera.org. Keep Cargo.lock.
-          # cleanCargoSource omits flake.nix, nix/module.nix, and
+          # cleanCargoSource omits flake.nix, nix/module.nix, justfile, and
           # rust-toolchain.toml that src/config.rs tests include_str. Do not
           # require the deleted rust-toolchain basename. filterCargoSources
           # also drops SECURITY.md (not .rs/.toml); tests/security_policy.rs
@@ -122,6 +126,7 @@
                 isIncludeStrPackaging =
                   base == "flake.nix"
                   || base == "rust-toolchain.toml"
+                  || base == "justfile"
                   || base == "SECURITY.md"
                   || base == "nextest.toml"
                   || (parent == ".config" && base == "nextest.toml")
@@ -458,18 +463,18 @@
             assert lib.getExe applianceElementsd == "${applianceElementsd}/bin/elementsd";
             pkgs.runCommand "splora-getexe-main-program" { } "echo ok > $out";
 
-          # Crane toolchain is rust-overlay stable 1.100.1. rustc-wrapper
+          # Crane toolchain is rust-overlay stable 1.101.0. rustc-wrapper
           # must stay unset (no RUSTC_WRAPPER, rustc path is not
           # nixpkgs rustc-wrapper).
           craneToolchainVersions =
-            pkgs.runCommand "splora-crane-toolchain-1-100-1"
+            pkgs.runCommand "splora-crane-toolchain-1-101-0"
               {
                 nativeBuildInputs = [ rustToolchain ];
               }
               ''
                 set -eu
-                rustc --version | grep -F 'rustc 1.100.1'
-                cargo --version | grep -F 'cargo 1.100.1'
+                rustc --version | grep -F 'rustc 1.101.0'
+                cargo --version | grep -F 'cargo 1.101.0'
                 test -z "''${RUSTC_WRAPPER-}"
                 case "$(command -v rustc)" in
                   *rustc-wrapper*)

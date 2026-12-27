@@ -2,6 +2,7 @@
 //!
 //! `verify_nip98` is `electrs::auth::verify_nip98` in `src/auth.rs`.
 //! This file calls that function. It does not copy it.
+#![cfg(not(target_arch = "wasm32"))]
 
 use std::cell::RefCell;
 use std::sync::Arc;

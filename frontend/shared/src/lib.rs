@@ -54,6 +54,7 @@ mod pause_icon_updates;
 pub mod pools_pie_chart;
 mod pools_screen;
 mod post_quantum;
+mod post_quantum_reason;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
 mod rbf_page;
@@ -62,6 +63,7 @@ mod request;
 pub mod reward_stats;
 mod rows;
 mod screen_text;
+mod show_full_witness;
 mod show_invalid_error_unblinded_tx;
 mod style_catalog_fill;
 pub mod style_proof;
@@ -238,6 +240,7 @@ pub use post_quantum::{
     transaction_shows_signature_column,
 };
 pub use post_quantum::{is_pqb_v1_script, script_hash_hex};
+pub use post_quantum_reason::{POST_QUANTUM_FAQ_FRAGMENT, PostQuantumReason, post_quantum_reason};
 pub use rbf_mobile_details::mobile_rbf_replacement_alert;
 pub use rbf_mobile_tracker::mobile_rbf_tracker_alert;
 pub use rbf_page::{RbfPageInitial, RbfSocketTrees, rbf_page_initial, rbf_socket_trees};
@@ -254,6 +257,7 @@ pub use screen_text::{
     empty_block_heading_from_tx_count, highlight_counts, no_pagination_block_screen,
     transaction_count_heading,
 };
+pub use show_full_witness::ShowFullWitness;
 #[cfg(not(test))]
 pub use show_invalid_error_unblinded_tx::show_invalid_error_unblinded_tx;
 pub use suite::{

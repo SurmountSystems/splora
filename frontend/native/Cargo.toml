@@ -2,7 +2,7 @@
 name = "splora-native"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 publish = false
 description = "GPUI desktop explorer for https://splora.surmount.systems"
 license = "MIT"
@@ -10,8 +10,9 @@ license = "MIT"
 [dependencies]
 splora-api = { path = "../splora-api" }
 splora-frontend-shared = { path = "../shared" }
-# Exact 0.45.11 so cargo update --aggressive cannot float to a 1d-only line.
-nostr = { version = "=0.45.11", default-features = false, features = ["std", "os-rng", "nip98"] }
+# Exact 0.45.12. Extra-disk crates.io proved 0.45.12 unyanked (root
+# `nostr = "0.45.12"`). Keep an exact pin so cargo update cannot float.
+nostr = { version = "=0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
 # Native owns GPUI. Shared is gpui-free.
 # crates.io gpui 0.3.0 (not package-rename gpui-pre). gpui_platform 0.3.0
 # pulls gpui_platform_linux 0.3.0; x11 and wayland keep a Linux window backend.
@@ -32,3 +33,9 @@ pin-project-lite = "^0.2.6"
 [dev-dependencies]
 # Indexer library name is `electrs`. Package name is `splora`.
 splora = { path = "../.." }
+
+# Thin LTO first. Fat lto = true only after a quoted bench or compile of the hot path shows a win thin does not.
+[profile.release]
+opt-level = 3
+lto = "thin"
+trim-paths = "object"

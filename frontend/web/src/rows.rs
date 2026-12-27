@@ -2504,6 +2504,7 @@ fn deceptively_similar_parties(tx: &Transaction) -> bool {
     false
 }
 
+#[optimize(size)]
 pub fn transaction_row_markup(body: &str) -> String {
     let mut out = match one_tx(body) {
         Some(tx) => {

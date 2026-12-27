@@ -7,12 +7,12 @@
 default:
     @just --list
 
-# Fail unless rustc, cargo, and the Nix crane toolchain are 1.100.1 and rustc-wrapper is unset.
-toolchain-1-100-1:
+# Fail unless rustc, cargo, and the Nix crane toolchain are 1.101.0 and rustc-wrapper is unset.
+toolchain-1-101-0:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{justfile_directory()}}"
-    want="1.100.1"
+    want="1.101.0"
     fail() { printf '%s\n' "$*" >&2; exit 1; }
     assert_contains() {
         local label="$1"
@@ -90,7 +90,7 @@ toolchain-1-100-1:
         fi
     fi
 
-check-local: toolchain-1-100-1
+check-local: toolchain-1-101-0
     cargo fmt --all --check
     cargo fmt --all -- --check
     cargo check --all-features
@@ -126,12 +126,14 @@ check-local: toolchain-1-100-1
     cargo audit --no-fetch --file frontend/splora-api/Cargo.lock
     cd frontend/native && cargo audit --no-fetch
 
-# Eval is --eval-store auto on this machine. Builds stay on surmount-1
+# Eval is --eval-store auto on this machine. Builds stay on surmount-2
 # via --store ssh-ng and max-jobs 0. A laptop cache hit must not
 # satisfy the build. Do not change server nix.conf.
 # Nix 2.36 flake check with --eval-store auto and --store ssh-ng prints
 # "running 0 flake checks" unless the drv closure is already on the
 # remote store. Copy derivations first, then flake check.
+# Hold the file lock on surmount-2 for the whole recipe.
+# flock(2) here is the file lock.
 check-remote:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -139,10 +141,31 @@ check-remote:
     mkdir -p .cache
     epoch="$(date -u +%s)"
     log=".cache/check-remote-${epoch}.log"
-    store='ssh-ng://surmount-1?remote-program=/etc/surmount/niced-nix-daemon-stdio'
+    store='ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio'
     start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "SPLORA_CHECK_REMOTE_START ${start}" | tee "${log}"
     echo "SPLORA_CHECK_REMOTE_LOG ${log}" | tee -a "${log}"
+    file_lock_pid=""
+    cleanup_file_lock() {
+        if [ -n "${file_lock_pid}" ]; then
+            kill "${file_lock_pid}" 2>/dev/null || true
+            wait "${file_lock_pid}" 2>/dev/null || true
+        fi
+    }
+    trap cleanup_file_lock EXIT
+    # flock(2) here is the file lock.
+    coproc FILE_LOCK {
+        ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+            'bash -lc "exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null"'
+    }
+    file_lock_pid="${FILE_LOCK_PID}"
+    lock_line=""
+    IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
+    if [ "${lock_line}" != "LOCKED" ]; then
+        echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
+        exit 1
+    fi
+    echo "SPLORA_CHECK_REMOTE_FILE_LOCK holding /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}"
     set +e
     {
         nix copy --derivation --to "${store}" --eval-store auto \
@@ -175,6 +198,8 @@ check-remote:
 # without release ELFs. Same store flags as check-remote. Do not overlap
 # a live check-remote. Copy drv closures first so --eval-store auto plus
 # --store ssh-ng actually realizes (same Nix 2.36 miss as check-remote).
+# Hold the file lock on surmount-2 for the whole recipe.
+# flock(2) here is the file lock.
 check-remote-release:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -182,10 +207,31 @@ check-remote-release:
     mkdir -p .cache
     epoch="$(date -u +%s)"
     log=".cache/check-remote-release-${epoch}.log"
-    store='ssh-ng://surmount-1?remote-program=/etc/surmount/niced-nix-daemon-stdio'
+    store='ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio'
     start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "SPLORA_CHECK_REMOTE_RELEASE_START ${start}" | tee "${log}"
     echo "SPLORA_CHECK_REMOTE_RELEASE_LOG ${log}" | tee -a "${log}"
+    file_lock_pid=""
+    cleanup_file_lock() {
+        if [ -n "${file_lock_pid}" ]; then
+            kill "${file_lock_pid}" 2>/dev/null || true
+            wait "${file_lock_pid}" 2>/dev/null || true
+        fi
+    }
+    trap cleanup_file_lock EXIT
+    # flock(2) here is the file lock.
+    coproc FILE_LOCK {
+        ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+            'bash -lc "exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null"'
+    }
+    file_lock_pid="${FILE_LOCK_PID}"
+    lock_line=""
+    IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
+    if [ "${lock_line}" != "LOCKED" ]; then
+        echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
+        exit 1
+    fi
+    echo "SPLORA_CHECK_REMOTE_RELEASE_FILE_LOCK holding /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}"
     set +e
     {
         nix copy --derivation --to "${store}" --eval-store auto \

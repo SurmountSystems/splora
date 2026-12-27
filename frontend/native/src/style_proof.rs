@@ -1894,6 +1894,7 @@ pub enum SpecifiedStyle {
 /// Paints `name: value` onto [`Style::default`].
 /// `overflow-x: auto` is the feature `overflow-x:auto` and does not assign [`Overflow`].
 /// `cursor: grab` writes [`CursorStyle::OpenHand`].
+#[optimize(speed)]
 pub fn write_specified_style(name: &str, value: &str) -> SpecifiedStyle {
     let name = name.trim().to_ascii_lowercase();
     let normalized = normalize_value(value);

@@ -39,11 +39,11 @@ workspace.
 
 ## Paste ignore and native TEMPORARY ignores (2026-12-15)
 
-Root `cargo audit` and root `cargo-deny` ignore **only**
-[RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436)
-(`paste` 1.0.15 is unmaintained and has no patched release). Hunter
-approved this paste ignore on 2026-12-15. Leptos still depends on
-`paste`; see
+Root `cargo audit` and root `cargo-deny` ignore **no** advisory ids.
+The extra-disk `cargo update` on 2026-12-26 left `paste` out of root
+`Cargo.lock`, so [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436)
+is not ignored here. Hunter had approved that ignore on 2026-12-15
+while leptos still depended on `paste`; see
 [leptos-rs/leptos#3685](https://github.com/leptos-rs/leptos/issues/3685)
 (accessed: 2026-12-15). Do not put ttf-parser or zbus 5 TEMPORARY ids
 in root `.cargo/audit.toml` or root `cargo-deny.toml`.
@@ -146,7 +146,7 @@ and would not land nostr’s secp 0.30 line.
 [hex-conservative](https://crates.io/crates/hex-conservative),
 [secp256k1](https://crates.io/crates/secp256k1) (accessed: 2026-08-31).
 
-### Cluster B: hyper 1.11.1 versus tokio-tungstenite 0.21
+### Cluster B: hyper 1 versus tokio-tungstenite 0.30
 
 [crates.io hyper](https://crates.io/crates/hyper) lock is **1.11.1**
 (accessed: 2026-09-09). h2 is **0.4.19**, which is past the
@@ -154,15 +154,15 @@ and would not land nostr’s secp 0.30 line.
 patch line **>= 0.4.16** (accessed: 2026-09-09). Indexer REST and queue
 unix HTTP use `http1::Builder::header_read_timeout` with `TokioTimer`
 for **10 seconds**. `splora-http` still speaks HTTP/2 after TLS ALPN
-`h2`. tokio-tungstenite stays **0.21.0**. `http@0.2` left the graph.
+`h2`. tokio-tungstenite is **0.30.0**. `http@0.2` left the graph.
 
 | Skip | Older (who, lock) | Newer (who, lock) | Honest unify |
 |------|-------------------|-------------------|--------------|
-| `rand@0.8` | **0.8.7** via tungstenite 0.21.0, secp256k1 0.29.1, secp256k1 0.30.0, and secp256k1-zkp 0.11.0 | **0.10.2** via nostr 0.45.4 | One rand line across tungstenite, secp, and nostr. |
-| `getrandom@0.2` | **0.2.17** via rand_core 0.6.4 and redox_users 0.4.6 | **0.4.3** via rand 0.10.2, tempfile 3.27.0, and jobserver 0.1.35 | Follows rand. |
-| `rand_core@0.6` | **0.6.4** via rand 0.8.7 and rand_chacha 0.3.1 | **0.10.1** via rand 0.10.2 | Follows rand. |
-| `socket2@0.5` | **0.5.10** via this crate’s direct `socket2` 0.5 | **0.6.5** via tokio 1.53.1 | Direct socket2 stays 0.5 until that stack moves. |
-| `thiserror@1` and `thiserror-impl@1` | **1.0.69** via tungstenite 0.21.0, ppp 2.3.0, and redox_users 0.4.6 | **2.0.20** via wincode 0.6.1, serde-wincode 0.1.2, and prometheus 0.14.0 | those crates on thiserror 2. |
+| `thiserror@1` and `thiserror-impl@1` | **1.0.69** via ppp 2.3.0 and redox_users 0.4.6 | **2.0.24** via wincode 0.6.3, serde-wincode 0.1.2, prometheus 0.14.0, and tungstenite 0.30.0 | those crates on thiserror 2. |
+
+`socket2@0.5` left `[bans.skip]` on 2026-12-26. Direct `socket2` is **0.6** and the lock has only **0.6.7**. There is no 0.5 copy to skip.
+
+`rand@0.8`, `getrandom@0.2`, `rand_core@0.6`, and `cpufeatures@0.2` left `[bans.skip]` on 2026-12-26. Extra-disk `cargo deny` on the Linux graph reported those skips unmatched after tokio-tungstenite **0.30.0** replaced 0.21. The lock may still name older copies for other targets. They are not skipped because deny does not encounter them on the configured Linux triples.
 
 [http](https://crates.io/crates/http),
 [rand](https://crates.io/crates/rand),

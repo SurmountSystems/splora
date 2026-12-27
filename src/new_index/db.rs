@@ -348,3 +348,13 @@ fn open_raw_db_with<T: rocksdb::ThreadMode>(
         }
     }
 }
+
+/// Carbonado namespace `splora` checkpoint next to this RocksDB dir.
+pub fn restore_carbonado_checkpoint(
+    db_dir: &Path,
+    network: &str,
+    recorded_tip_hash: Option<&str>,
+) -> std::io::Result<crate::checkpoint::RestoreOutcome> {
+    let store = crate::checkpoint::dir_store(db_dir);
+    crate::checkpoint::restore_checkpoint(&store, network, recorded_tip_hash)
+}

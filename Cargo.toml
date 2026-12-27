@@ -15,7 +15,7 @@ publish = false
 keywords = ["bitcoin", "electrum", "server", "index", "database"]
 readme = "README.md"
 edition = "2024"
-rust-version = "1.100.1"
+rust-version = "1.101.0"
 autobins = false
 default-run = "splora"
 
@@ -57,7 +57,6 @@ electrum-discovery = ["electrum-client"]
 
 [dependencies]
 arrayref = "0.3.9"
-arc-swap = "1"
 base64 = "0.23"
 # Maintained bincode-1.3-compatible codec (RUSTSEC-2025-0141).
 # wincode is a direct dep: src/util/bincode_util.rs names `wincode::config`.
@@ -70,21 +69,25 @@ dirs = "7.0.0"
 elements = { version = "0.27.0", features = [ "serde" ], optional = true }
 glob = "0.3"
 hex = "0.4.3"
-# url 2.5.8 requires idna 1.1.0. The Menhera index has that release and not a newer one.
-idna = "=1.1.0"
+# Extra-disk crates.io latest is 1.1.0. Caret, not exact. The ICU4X hold is
+# idna_adapter = "=1.1.0" below, not this crate.
+idna = "1.1.0"
 itertools = "0.15"
 lazy_static = "1.5.1"
 libc = "0.2"
 # 0.4.35 dropped default std. set_boxed_logger needs alloc (via std).
 log = { version = "0.4.34", features = ["std"] }
 socket2 = { version = "0.6", features = ["all"] }
-nostr = { version = "0.45.11", default-features = false, features = ["std", "os-rng", "nip98"] }
-# 2.1.0 keeps heapless 0.9.4 optional. Pin so heapless 0.8.0 leaves the graph.
+nostr = { version = "0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
+# nostr 0.45.12 requires faster-hex ">=0.10.0, <2.2.0". Extra-disk
+# `cargo update` with caret 2.1.0 pulled 2.2.0 here and 1.0.0 for nostr.
+# Exact 2.1.0 unifies. heapless 0.8 is gone. Do not caret to 2.2.0 until
+# nostr allows it. Direct pin so a nostr 0.10 faster-hex 1.x line cannot
+# return as the only copy.
 faster-hex = "=2.1.0"
 # 9.x MSRV 1.91. Splora uses recommended_watcher, RecursiveMode::NonRecursive,
 # EventKind. 7.x pulled unmaintained `instant` (RUSTSEC-2024-0384).
 notify = "9"
-num_cpus = "1.17.0"
 page_size = "0.6.0"
 # Text exposition only. Default `protobuf` pulled protobuf 2.28.0 (RUSTSEC-2024-0437).
 prometheus = { version = "0.14.0", default-features = false }
@@ -171,3 +174,4 @@ tempfile = "3.27"
 lto = true
 panic = 'abort'
 codegen-units = 1
+trim-paths = "object"

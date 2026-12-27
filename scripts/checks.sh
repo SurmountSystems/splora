@@ -24,9 +24,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-TESTNAME="Checking rustc 1.100.1"
+TESTNAME="Checking rustc 1.101.0"
 echo "$TESTNAME"
-rustc --version | grep -F 1.100.1 || { echo "rustc is not 1.100.1"; rustc --version; exit 1; }
+rustc --version | grep -F 1.101.0 || { echo "rustc is not 1.101.0"; rustc --version; exit 1; }
 
 TESTNAME="Running cargo check"
 echo "$TESTNAME"

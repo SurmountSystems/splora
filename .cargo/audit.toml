@@ -4,9 +4,7 @@
 # Unsound and notice warnings stay visible.
 
 [advisories]
-ignore = [
-    # paste 1.0.15 is unmaintained and has no patched release.
-    # Hunter approved this ignore on 2026-12-15.
-    # See https://github.com/leptos-rs/leptos/issues/3685 (accessed: 2026-12-15).
-    "RUSTSEC-2024-0436",
-]
+# Root Cargo.lock has no paste. RUSTSEC-2024-0436 is not ignored here.
+# Hunter approved that ignore on 2026-12-15 while leptos pulled paste.
+# Dropped 2026-12-26 after extra-disk cargo update left paste out of this lock.
+ignore = []

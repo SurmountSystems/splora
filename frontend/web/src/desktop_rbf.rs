@@ -111,7 +111,7 @@ pub fn measure_desktop_rbf_transaction_paint(
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (tx_body, replacement_body);
-        return DesktopRbfMeasurement {
+        DesktopRbfMeasurement {
             alert_css_width: String::new(),
             third_child_css_width: String::new(),
             confirmations_and_alert_overlap: true,
@@ -128,7 +128,7 @@ pub fn measure_desktop_rbf_transaction_paint(
                 bottom: 0.0,
             },
             viewport: viewport.to_string(),
-        };
+        }
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

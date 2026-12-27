@@ -207,6 +207,7 @@ pub struct RulePaint {
 /// Paints `name: value` onto a fresh [`Style`]. The mapping lives in the
 /// shared writer. `overflow-x: auto` is the feature `overflow-x:auto` and
 /// does not assign [`Overflow`].
+#[optimize(speed)]
 pub fn paint_longhand(name: &str, value: &str) -> LonghandPaint {
     match write_specified_style(name, value) {
         SpecifiedStyle::Feature(feature) => LonghandPaint::Feature(feature),
@@ -216,6 +217,7 @@ pub fn paint_longhand(name: &str, value: &str) -> LonghandPaint {
 
 /// Paints the display, overflow, and cursor longhands of one catalog rule
 /// onto a fresh [`Style`].
+#[optimize(speed)]
 pub fn paint_rule(rule: &StyleRule) -> RulePaint {
     let mut style = Style::default();
     let mut wrote_display = false;
@@ -625,6 +627,7 @@ fn is_paintable_longhand(name: &str) -> bool {
 }
 
 /// Writes every paintable longhand onto a [`Style`] using the theme colors.
+#[optimize(speed)]
 pub fn paint_splora_style() -> Style {
     let mut style = Style::default();
     write_paintable_longhands(&mut style);

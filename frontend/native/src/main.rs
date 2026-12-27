@@ -164,6 +164,7 @@ impl<G: 'static> Focusable for Shell<G> {
 }
 
 impl<G: ExplorerGet + ExplorerPost + 'static> Render for Shell<G> {
+    #[optimize(speed)]
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let network_line = format!(
             "{}\n{}\n{}",

@@ -18,6 +18,7 @@ use crate::models::{
     parse_transaction_json, parse_transactions_json, parse_utxos_json,
 };
 use crate::paths::{docs_api_type_page, mempool_paths, static_page_requests, tx_path};
+use crate::post_quantum_faq::post_quantum_faq_markup;
 use crate::rows::{
     address_highlight_markup, address_load_error_markup, address_rows_markup,
     address_tx_of_heading, address_type_badge_markup, asset_markup, batch_outspends_markup,
@@ -49,6 +50,7 @@ use crate::screens::{
     tx_status_request, txs_outspends_request,
 };
 use crate::search::{plan_search_for, plan_search_on, search_links_for, search_loaded_for};
+use crate::show_full_witness::{opening_tx_details_witness_flags, witness_show_all_markup};
 use crate::theme::{ACCENT, BACKGROUND, TEXT};
 use leptos::prelude::*;
 use leptos_router::components::{A, Outlet, ParentRoute, Route, Router, Routes};
@@ -249,10 +251,12 @@ fn schedule_block(
         page_start,
         initial,
         network,
-        block_body,
-        txs_body,
-        txids_body,
-        height_body,
+        BlockPageBodies {
+            block: block_body,
+            txs: txs_body,
+            txids: txids_body,
+            height: height_body,
+        },
     );
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -292,20 +296,31 @@ fn store_block_response(
 }
 
 #[cfg(target_arch = "wasm32")]
+struct BlockPageBodies {
+    block: RwSignal<String>,
+    txs: RwSignal<String>,
+    txids: RwSignal<String>,
+    height: RwSignal<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
 fn load_block_signed(
     id: String,
     page_start: Option<u32>,
     initial: Vec<crate::IndexerRequest>,
     network: RwSignal<Network>,
-    block_body: RwSignal<String>,
-    txs_body: RwSignal<String>,
-    txids_body: RwSignal<String>,
-    height_body: RwSignal<String>,
+    bodies: BlockPageBodies,
 ) {
     if !browser_signer_present() {
         return;
     }
     leptos::task::spawn_local(async move {
+        let BlockPageBodies {
+            block: block_body,
+            txs: txs_body,
+            txids: txids_body,
+            height: height_body,
+        } = bodies;
         let mut height_text = None;
         for req in initial {
             let result = signed_get(&page_origin(), network.get_untracked(), &req.path).await;
@@ -950,12 +965,12 @@ pub fn block_page_weight_markup(details: &str, block_json: &str) -> String {
 fn block_page_viewport_width() -> u32 {
     #[cfg(target_arch = "wasm32")]
     {
-        return web_sys::window()
+        web_sys::window()
             .and_then(|window| window.inner_width().ok())
             .and_then(|width| width.as_f64())
             .filter(|width| width.is_finite() && *width >= 0.0)
             .map(|width| width.round() as u32)
-            .unwrap_or(0);
+            .unwrap_or(0)
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1266,6 +1281,19 @@ fn TransactionPage() -> impl IntoView {
                 Network::Liquid => "liquid",
             };
             poison_alert_markup(&body.get(), name)
+        }></div>
+        <div inner_html=move || {
+            let name = match network.get() {
+                Network::Mainnet => "mainnet",
+                Network::Testnet3 => "testnet",
+                Network::Testnet4 => "testnet4",
+                Network::Mutinynet => "signet",
+                Network::Liquid => "liquid",
+            };
+            post_quantum_faq_markup(&body.get(), name)
+        }></div>
+        <div inner_html=move || {
+            witness_show_all_markup(&body.get(), &opening_tx_details_witness_flags())
         }></div>
         <div inner_html=move || {
             let tx = body.get();
@@ -1782,7 +1810,12 @@ fn DocsLayout() -> impl IntoView {
 
 #[component]
 fn FaqPage() -> impl IntoView {
-    static_screen("/docs/faq", "FAQ", FAQ_COPY)
+    let _fetches = static_page_requests("/docs/faq");
+    view! {
+        <h2>"FAQ"</h2>
+        <p>{FAQ_COPY}</p>
+        <div id=splora_frontend_shared::POST_QUANTUM_FAQ_FRAGMENT></div>
+    }
 }
 
 #[component]

@@ -26,6 +26,7 @@ use splora_frontend_shared::{
     switch_usd_jpy_usd, test_txs_path, truncate_btc_decimals, tx_hex_path, tx_merkle_proof_path,
     tx_merkleblock_proof_path, tx_outspend_path, tx_outspends_path, tx_path, tx_raw_path,
 };
+use splora_frontend_shared::{POST_QUANTUM_FAQ_FRAGMENT, ShowFullWitness, post_quantum_reason};
 
 use crate::api::{ClientError, ClientRequest, ExplorerClient, ExplorerGet, ExplorerPost};
 use crate::popup::NpubPopupModel;
@@ -927,6 +928,12 @@ impl TxScreen {
         // tx-features.component.html lines 11-25. The tooltip and the RBF badge stay off.
         if let Some(badge) = taproot_badge_line(&tx, client.network()) {
             lines.push(badge.to_string());
+        }
+        // transaction-details.component.html goggles row. Bitcoin Post-Quantum
+        // links `/docs/faq` plus Shared `what-is-a-post-quantum-output`. Liquid
+        // omits the fragment. The tooltip sentence stays off this line.
+        if let Some(link) = post_quantum_faq_href(&tx, client.network()) {
+            lines.push(link);
         }
         self.body = lines.join("\n");
         self.rows = rows;
@@ -3014,6 +3021,7 @@ fn render_block_line(block: &splora_frontend_shared::wire::Block) -> String {
     line
 }
 
+#[optimize(speed)]
 fn render_block_list(body: &str) -> Result<String, ClientError> {
     let rows = serde_json::from_str::<Vec<splora_frontend_shared::wire::Block>>(body)
         .map_err(http_parse)?;
@@ -3110,6 +3118,7 @@ fn rewrite_pause_marks(body: &str, paused: bool) -> String {
     text
 }
 
+#[optimize(speed)]
 fn transaction_row_lines(body: &str) -> Result<Vec<String>, ClientError> {
     let txs = serde_json::from_str::<Vec<splora_frontend_shared::wire::Transaction>>(body)
         .map_err(http_parse)?;
@@ -3557,6 +3566,33 @@ fn transactions_list_more_line(len: usize, row_limit: usize) -> Option<String> {
     Some(format!("{label} ({} remaining)", len - shown))
 }
 
+/// Angular `witness.length > 1000`. Hex stays off this line.
+const WITNESS_SHOW_ALL_LEN: usize = 1000;
+
+/// Angular `showFullWitness[vindex]?.[windex]`. Truncated items paint `Show all`.
+fn push_witness_show_all(
+    lines: &mut Vec<String>,
+    flags: &ShowFullWitness,
+    vin_index: usize,
+    witness: Option<&[String]>,
+) {
+    let Some(items) = witness else {
+        return;
+    };
+    for (witness_index, item) in items.iter().enumerate() {
+        if item.len() <= WITNESS_SHOW_ALL_LEN {
+            continue;
+        }
+        let label = if flags.is_full(vin_index, witness_index) {
+            "Show less"
+        } else {
+            "Show all"
+        };
+        lines.push(label.to_string());
+    }
+}
+
+#[optimize(speed)]
 fn render_tx_parties(
     tx: &splora_frontend_shared::wire::Transaction,
     vin_json: &[serde_json::Value],
@@ -3564,6 +3600,8 @@ fn render_tx_parties(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     let vin_shown = transactions_list_limit(tx.vin.len(), INPUT_ROW_LIMIT, false);
+    // Opening details does not pre-allocate per-input flags.
+    let witness_flags = ShowFullWitness::new();
     for (index, input) in tx.vin.iter().enumerate().take(vin_shown) {
         lines.push(format!("input outpoint {}:{}", input.txid, input.vout));
         if let Some(prevout) = &input.prevout {
@@ -3607,6 +3645,9 @@ fn render_tx_parties(
         if let Some(label) = lightning_htlc_line(input) {
             lines.push(label);
         }
+        // transactions-list.component.html witness cell. Hex stays off.
+        // Items longer than 1000 paint `Show all` until Shared `is_full`.
+        push_witness_show_all(&mut lines, &witness_flags, index, input.witness.as_deref());
         if let Some(asm) = redeem_script {
             let from_redeem = warning.is_some() && witness_script.is_none();
             if !from_redeem {
@@ -4184,6 +4225,19 @@ fn two_decimals_half_away_from_zero(value: f64) -> String {
     if negative { format!("-{text}") } else { text }
 }
 
+/// Angular goggles `post_quantum` badge. Bitcoin paints `/docs/faq#` plus
+/// Shared `POST_QUANTUM_FAQ_FRAGMENT`. Liquid omits the fragment.
+fn post_quantum_faq_href(
+    tx: &splora_frontend_shared::wire::Transaction,
+    network: Network,
+) -> Option<String> {
+    let reason = post_quantum_reason(tx, network_label(network))?;
+    if reason.faq != Some(POST_QUANTUM_FAQ_FRAGMENT) {
+        return None;
+    }
+    Some(format!("/docs/faq#{POST_QUANTUM_FAQ_FRAGMENT}"))
+}
+
 /// `transaction-details.component.html` features row. The visible text is
 /// the word Features. Unconfirmed status is on. A confirmed height is on
 /// when rbf, segwit, or taproot is active. Mainnet rbf is 399701. Liquid
@@ -4617,6 +4671,7 @@ fn render_address_stats(body: &str) -> Result<String, ClientError> {
     Ok(line)
 }
 
+#[optimize(speed)]
 fn render_address_txs(body: &str) -> Result<String, ClientError> {
     let rows = serde_json::from_str::<Vec<splora_frontend_shared::wire::Transaction>>(body)
         .map_err(http_parse)?;
@@ -6231,6 +6286,7 @@ impl<G: ExplorerGet + ExplorerPost> ScreenHost<G> {
         self.finish(result)
     }
 
+    #[optimize(speed)]
     pub fn rendered(&self) -> String {
         match self.screen {
             Screen::Dashboard => self.dashboard.rendered(),
@@ -6314,6 +6370,7 @@ pub fn transaction_id_in_row(row: &str) -> Option<&str> {
 }
 
 /// Text `Shell::render` passes to `.child` for the screen body.
+#[optimize(speed)]
 pub fn painted_shell_text<G: ExplorerGet + ExplorerPost>(
     host: &ScreenHost<G>,
     popup: &NpubPopupModel,

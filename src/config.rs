@@ -870,30 +870,39 @@ mod tests {
         assert!(src.contains("!(lib.hasInfix \"--bind\" queueStart)"));
     }
 
-    /// Named contract: rustc 1.100.1, edition 2024. System RocksDB is on
+    /// Named contract: rustc 1.101.0, edition 2024. System RocksDB is on
     /// (`useSystemRocksdb = true`). ELF NEEDED librocksdb. Not the bundled
     /// rocksdb stub. Not mold in `.comment`. CLI cache stays 24.
     #[test]
-    fn packaging_pins_rust_1_100_1_edition_2024_and_system_rocksdb() {
+    fn packaging_pins_rust_1_101_0_edition_2024_and_system_rocksdb() {
         let toolchain = include_str!("../rust-toolchain.toml");
         let cargo = include_str!("../Cargo.toml");
         let flake = include_str!("../flake.nix");
+        let justfile = include_str!("../justfile");
         assert!(
-            toolchain.contains("channel = \"1.100.1\""),
-            "rust-toolchain.toml must pin channel 1.100.1, got {:?}",
+            toolchain.contains("channel = \"1.101.0\""),
+            "rust-toolchain.toml must pin channel 1.101.0, got {:?}",
             toolchain
+        );
+        assert!(
+            toolchain.contains("wasm32-unknown-unknown"),
+            "rust-toolchain.toml must add wasm32-unknown-unknown for web clippy"
         );
         assert!(
             cargo.contains("edition = \"2024\""),
             "Cargo.toml must set edition 2024"
         );
         assert!(
-            cargo.contains("rust-version = \"1.100.1\""),
-            "Cargo.toml must set rust-version 1.100.1"
+            cargo.contains("rust-version = \"1.101.0\""),
+            "Cargo.toml must set rust-version 1.101.0"
         );
         assert!(
-            flake.contains("rust-bin.stable.\"1.100.1\""),
-            "flake.nix must use rust-overlay stable 1.100.1"
+            flake.contains("rust-bin.stable.\"1.101.0\""),
+            "flake.nix must use rust-overlay stable 1.101.0"
+        );
+        assert!(
+            flake.contains("wasm32-unknown-unknown"),
+            "flake.nix rustToolchain must add wasm32-unknown-unknown"
         );
         assert!(
             flake.contains("useSystemRocksdb = true"),
@@ -908,8 +917,9 @@ mod tests {
                 && flake.contains("isIncludeStrPackaging")
                 && flake.contains("filterCargoSources")
                 && flake.contains("base == \"rust-toolchain.toml\"")
+                && flake.contains("base == \"justfile\"")
                 && flake.contains("base == \"SECURITY.md\""),
-            "crane src must keep include_str packaging files, SECURITY.md, and omit Menhera config"
+            "crane src must keep include_str packaging files, justfile, SECURITY.md, and omit Menhera config"
         );
         assert!(
             flake.contains("base == \"nextest.toml\""),
@@ -923,10 +933,10 @@ mod tests {
         );
         assert!(
             flake.contains("craneToolchainVersions")
-                && flake.contains("rustc --version | grep -F 'rustc 1.100.1'")
-                && flake.contains("cargo --version | grep -F 'cargo 1.100.1'")
+                && flake.contains("rustc --version | grep -F 'rustc 1.101.0'")
+                && flake.contains("cargo --version | grep -F 'cargo 1.101.0'")
                 && flake.contains("*rustc-wrapper*"),
-            "flake checks must require crane rustc/cargo 1.100.1 and reject rustc-wrapper"
+            "flake checks must require crane rustc/cargo 1.101.0 and reject rustc-wrapper"
         );
         assert!(
             flake.contains("readelf -d \"$bin\"") && flake.contains("NEEDED.*librocksdb"),
@@ -934,6 +944,20 @@ mod tests {
         );
         assert!(flake.contains("check_bin ${built.splora}/bin/splora"));
         assert!(flake.contains("check_bin ${built.splora-liquid}/bin/splora"));
+        assert!(
+            justfile.contains(
+                "ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio"
+            ) && justfile.contains("--eval-store auto"),
+            "justfile check-remote must use surmount-2 and --eval-store auto"
+        );
+        assert!(
+            !justfile.contains("ssh-ng://surmount-1?"),
+            "justfile must not use the surmount-1 store URL"
+        );
+        assert!(
+            justfile.contains("/tmp/grok-oss-builder.lock"),
+            "justfile must hold the file lock on surmount-2"
+        );
         let parsed = super::Config::indexer_clap_app()
             .try_get_matches_from(vec!["splora"])
             .expect("indexer clap parses with no argv");

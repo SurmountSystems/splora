@@ -1816,7 +1816,7 @@ fn is_structural_pqsb_ops(bytes: &[u8], ops: &[ScriptOp]) -> bool {
     push20_count >= PQSB_MIN_PUSH20 && has_code_separator && has_size_check && has_sig_verify
 }
 
-fn extract_input_witness_script_hex(input: &TxInput) -> Option<&str> {
+pub(crate) fn extract_input_witness_script_hex(input: &TxInput) -> Option<&str> {
     let prev_type = input
         .prevout
         .as_ref()
@@ -1856,7 +1856,7 @@ fn tapscript_leaf_hex(witness: &[String]) -> Option<&str> {
     Some(witness[end - 2].as_str())
 }
 
-fn extract_last_push_hex(script_hex: &str) -> Option<String> {
+pub(crate) fn extract_last_push_hex(script_hex: &str) -> Option<String> {
     if script_hex.len() < 2 || !script_hex.len().is_multiple_of(2) {
         return None;
     }
