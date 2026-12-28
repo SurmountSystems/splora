@@ -1,4 +1,5 @@
 mod block;
+pub mod pool;
 mod script;
 mod transaction;
 

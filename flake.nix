@@ -770,5 +770,41 @@
       );
 
       nixosModules.splora = import ./nix/module.nix;
+
+      # Develop shell: the same rust-overlay 1.101.0 as rustToolchain
+      # (clippy and rustfmt on that toolchain). Native inputs match
+      # commonArgs so librocksdb-sys bindgen finds libclang. Do not
+      # call mkPkgs here (that would realize crane cargoArtifacts).
+      # Not a handmade overlay.
+      devShells = forEachSystem (
+        pkgs: {
+          default = pkgs.mkShellNoCC {
+            packages = [
+              (pkgs.rust-bin.stable."1.101.0".default.override {
+                enableLibsecret = false;
+                extensions = [
+                  "clippy"
+                  "rustfmt"
+                ];
+                targets = [ "wasm32-unknown-unknown" ];
+              })
+              pkgs.clang
+              pkgs.cmake
+              pkgs.nasm
+              pkgs.pkg-config
+              pkgs.rocksdb
+              pkgs.snappy
+              pkgs.lz4
+              pkgs.zstd
+              pkgs.bzip2
+              pkgs.liburing
+            ];
+            nativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
+            LIBCLANG_PATH = "${pkgs.lib.getLib pkgs.llvmPackages.libclang}/lib";
+            ROCKSDB_LIB_DIR = "${pkgs.rocksdb}/lib";
+            ROCKSDB_INCLUDE_DIR = "${pkgs.rocksdb}/include";
+          };
+        }
+      );
     };
 }

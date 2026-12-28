@@ -1,3 +1,8 @@
+//! Cypress it() title: check buttons - tablet.
+//!
+//! Viewport `ipad-2`. The paint opens one headless window.
+//! Values come from `splora_frontend_shared::check_buttons_tablet`.
+
 #[test]
 fn check_buttons_tablet() {
     let painted = splora_native::paint_check_buttons_tablet("ipad-2");
@@ -11,4 +16,34 @@ fn check_buttons_tablet() {
     assert!(painted.small_buttons_second_child_visible);
     assert!(painted.dropdown_fees_visible);
     assert!(painted.btn_group_visible);
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/check_buttons_tablet.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("headless().run"),
+        "tablet check buttons must paint through GPUI: {path:?}"
+    );
+    assert!(
+        product.contains("crate::open_headless::await_open_then_quit"),
+        "tablet check buttons must open through open_headless: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "tablet check buttons must mark hot GPUI paint with optimize(speed): {path:?}"
+    );
+    assert!(
+        product.contains("canvas("),
+        "tablet check buttons must lay out through GPUI canvas: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::check_buttons_tablet"),
+        "tablet check buttons must call shared: {path:?}"
+    );
+
+    let body = include_str!("../../shared/tests/fixtures/hashrate_pools.json");
+    let rows = splora_frontend_shared::parse_hashrate(body).expect("hashrate_pools fixture");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].pool_name, "Foundry USA");
+    assert_eq!(rows[1].pool_name, "AntPool");
 }

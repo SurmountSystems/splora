@@ -24,6 +24,7 @@ mod graphs_screen;
 mod hashrate_graph;
 mod invalid_blinding_hex;
 mod language_cookie;
+mod later_parity;
 pub mod latest_adjustments;
 pub mod latest_blocks;
 mod liquid;
@@ -49,6 +50,12 @@ mod official_nodes_status_url;
 mod op_return_coinbase_tooltip;
 mod op_return_tooltip;
 mod parse;
+mod parse_hashrate;
+mod parse_lightning;
+mod parse_pool;
+mod parse_prices;
+mod parse_rbf;
+mod parse_statistics;
 mod paths;
 mod pause_icon_updates;
 pub mod pools_pie_chart;
@@ -97,10 +104,9 @@ pub use block_prev_next_links::{
 };
 pub use blocks_page::{LoadedBlocksPage, loads_the_blocks_page};
 pub use calculator::{
-    CappedBtc, DesktopCalculator, MaxSupplyEntry, MobileCalculator, btc_to_sats,
-    calculator_is_usable_on_desktop, calculator_is_usable_on_mobile, cap_btc_supply, sats_to_btc,
-    shows_warning_when_entering_21m_btc, strip_sats_decimal, strips_decimals_from_satoshis_input,
-    truncate_btc_decimals,
+    CappedBtc, DesktopCalculator, MaxSupplyEntry, MobileCalculator, btc_to_sats, cap_btc_supply,
+    sats_to_btc, shows_warning_when_entering_21m_btc, strip_sats_decimal,
+    strips_decimals_from_satoshis_input, truncate_btc_decimals,
 };
 pub use dashboard_page::{DashboardPage, dashboard_page_initial, loads_the_dashboard};
 pub use dashboard_phone_scrollbar::{
@@ -141,6 +147,23 @@ pub use graphs_screen::{GraphsScreen, after_graphs_button_loads_the_graphs_scree
 pub use hashrate_graph::shows_the_hashrate_graph;
 pub use invalid_blinding_hex::invalid_blinding_data_hex_error;
 pub use language_cookie::language_cookie;
+pub use later_parity::{
+    calculator_base_module_skip, calculator_fiat_price_display, calculator_is_usable_on_desktop,
+    calculator_is_usable_on_mobile, dashboard_drop_websocket_reconnect, fiat_base_module_skip,
+    graphs_page_check_buttons_desktop, graphs_page_check_buttons_mobile,
+    graphs_page_check_buttons_tablet, graphs_page_mobile, hashrate_graph_widget,
+    later_difficulty_adjustment, later_graphs_page, later_graphs_screen, later_latest_adjustments,
+    later_mempool_blocks, later_mined_blocks, later_pools_pie_chart, later_pools_screen,
+    later_rbf_mobile_details, later_rbf_mobile_tracker, later_rbf_page, later_reward_stats,
+    latest_blocks_first, latest_blocks_second, lightning_channel_box, lightning_channel_close_box,
+    liquid_base_module_skip, liquidtestnet_base_module_skip, mainnet_base_module_skip,
+    mining_base_module_skip, mining_graph_block_fee_rates, mining_graph_block_fees,
+    mining_graph_block_rewards, mining_graph_block_sizes_and_weights,
+    mining_graph_hashrate_and_difficulty, mining_graph_pools_dominance, mining_graph_pools_ranking,
+    mining_pool_from_blocks, mining_pool_from_dashboard, pagination_3_pages_mobile,
+    pagination_5_pages_desktop, rbf_desktop, signet_base_module_skip, signet_graphs_screen,
+    signet_pools_screen, testnet4_base_module_skip, testnet4_graphs_screen, testnet4_pools_screen,
+};
 #[cfg(not(test))]
 pub use latest_adjustments::shows_the_latest_adjustments;
 pub use latest_blocks::shows_the_latest_blocks;
@@ -205,6 +228,26 @@ pub use parse::{
     parse_scripthash_utxos, parse_scripthashes_txs, parse_scripthashes_txs_summary, parse_test_txs,
     parse_tx, parse_tx_hex, parse_tx_raw, parse_tx_raw_hex, parse_tx_status, parse_txs_outspends,
 };
+pub use parse_hashrate::{
+    NetworkDifficultyPoint, NetworkHashrate, NetworkHashratePoint, PoolHashrate, parse_hashrate,
+    parse_network_hashrate,
+};
+pub use parse_lightning::{
+    LightningAddress, LightningChannel, LightningChannelBox, LightningChannelCloseBox,
+    LightningChannelCloseBoxInput, LightningCloseChannel, LightningCloseNode, LightningFeature,
+    LightningGraph, LightningNode, LightningRoutingPolicy, parse_lightning_channel,
+    parse_lightning_channel_box, parse_lightning_channel_close_box, parse_lightning_graph,
+};
+pub use parse_pool::{PoolStat, PoolTag, PoolWindowCounts, PoolWindowShares, parse_pool};
+pub use parse_prices::{
+    ExchangeRates, HistoricalPricePoint, HistoricalPrices, Prices, parse_historical_price,
+    parse_prices,
+};
+pub use parse_rbf::{
+    RbfTransaction, RbfTree, parse_rbf, parse_rbf_latest, parse_rbf_list, parse_rbf_replaced_txid,
+    rbf_socket_txid,
+};
+pub use parse_statistics::{MempoolStats, parse_statistics};
 pub use paths::{
     Route, TXS_OUTSPENDS_MAX, address_path, address_prefix_path, address_txs_chain_page_path,
     address_txs_chain_path, address_txs_mempool_path, address_txs_path,

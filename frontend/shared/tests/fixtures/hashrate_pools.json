@@ -1,0 +1,20 @@
+[
+  {
+    "timestamp": 1700000000,
+    "avgHashrate": 1.1e20,
+    "share": 0.31,
+    "poolName": "Foundry USA"
+  },
+  {
+    "timestamp": 1700000000,
+    "avgHashrate": 8.4e19,
+    "share": 0.22,
+    "poolName": "AntPool"
+  },
+  {
+    "timestamp": 1700086400,
+    "avgHashrate": 1.15e20,
+    "share": 0.32,
+    "poolName": "Foundry USA"
+  }
+]

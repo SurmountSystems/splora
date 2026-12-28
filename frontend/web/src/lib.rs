@@ -29,8 +29,12 @@ pub mod displays_usd_price_with_dollar_symbol;
 pub mod formats_all_jpy_values_correctly_without_decimals;
 pub mod graphs_empty_child_redirects_to_mempool;
 mod graphs_screen;
+mod hashrate_page;
 mod invalid_blinding_hex;
 mod language_cookie;
+mod lightning_channel_box;
+mod lightning_channel_close_box;
+mod lightning_page;
 pub mod limits_btc_to_8_decimals;
 mod liquid;
 mod load_first_mempool_block_after_skeleton_loads;
@@ -59,6 +63,7 @@ pub mod loads_the_status_screen_vbytes_per_second;
 pub mod loads_the_status_screen_weight_units_per_second;
 mod local_pages;
 mod mempool_block_ordinal;
+mod mining_page;
 mod models;
 mod network_skeleton;
 mod normalizes_comma_to_dot_in_fiat_input;
@@ -137,9 +142,15 @@ pub use displays_usd_fiat_values_with_dollar_symbol::paint_displays_usd_fiat_val
 pub use displays_usd_price_with_dollar_symbol::paint_displays_usd_price_with_dollar_symbol;
 pub use formats_all_jpy_values_correctly_without_decimals::paint_formats_all_jpy_values_correctly_without_decimals;
 pub use graphs_empty_child_redirects_to_mempool::paint_graphs_empty_child_redirects_to_mempool;
-pub use graphs_screen::graphs_screen_markup;
+pub use graphs_screen::{graphs_page_markup, graphs_screen_markup};
+pub use hashrate_page::hashrate_page_markup;
 pub use invalid_blinding_hex::paint_invalid_blinding_data_hex_error;
 pub use language_cookie::paint_language_cookie;
+pub use lightning_channel_box::{LightningChannelBoxPaint, paint_lightning_channel_box};
+pub use lightning_channel_close_box::{
+    LightningChannelCloseBoxPaint, paint_lightning_channel_close_box,
+};
+pub use lightning_page::lightning_page_markup;
 pub use limits_btc_to_8_decimals::paint_limits_btc_to_8_decimals;
 pub use liquid::{
     asset_cards_markup, asset_confirmed_page_request, asset_confirmed_txs_request,
@@ -179,6 +190,7 @@ pub use local_pages::{
     usd_fixture_text,
 };
 pub use mempool_block_ordinal::paint_mempool_block_ordinal_title;
+pub use mining_page::mining_page_markup;
 pub use models::{
     parse_address_stats_json, parse_block_json, parse_blocks_json, parse_blocks_tip_hash,
     parse_blocks_tip_height, parse_broadcast_result_json, parse_fee_estimates,

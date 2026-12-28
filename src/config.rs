@@ -56,6 +56,12 @@ pub struct Config {
     pub index_unspendables: bool,
     /// Enable GET /block-template (daemon getblocktemplate / Elements getnewblockhex).
     pub enable_mining_rest: bool,
+    /// Current-price JSON URL. Default off. No API key.
+    pub prices_url: Option<String>,
+    /// LND REST base URL (`GET {url}/v1/graph`). Default off.
+    pub lnd_rest_url: Option<String>,
+    pub lnd_macaroon_path: Option<PathBuf>,
+    pub lnd_tls_cert_path: Option<PathBuf>,
     /// RocksDB LRU block cache size in MiB for each of txstore, history, and cache.
     pub db_block_cache_mb: usize,
     /// RocksDB background compaction and flush thread count (increase_parallelism).
@@ -261,6 +267,30 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
                     .long("enable-mining-rest")
                     .action(ArgAction::SetTrue)
                     .help("Enable GET /block-template (bitcoind getblocktemplate / Elements getnewblockhex)")
+            )
+            .arg(
+                Arg::new("prices_url")
+                    .long("prices-url")
+                    .help("HTTP URL for GET /v1/prices JSON. Default off. No API key is added.")
+                    .num_args(1)
+            )
+            .arg(
+                Arg::new("lnd_rest_url")
+                    .long("lnd-rest-url")
+                    .help("LND REST base URL. Unset: Lightning routes return 503.")
+                    .num_args(1)
+            )
+            .arg(
+                Arg::new("lnd_macaroon_path")
+                    .long("lnd-macaroon-path")
+                    .help("Path to LND macaroon; sent as hex header Grpc-Metadata-macaroon.")
+                    .num_args(1)
+            )
+            .arg(
+                Arg::new("lnd_tls_cert_path")
+                    .long("lnd-tls-cert-path")
+                    .help("Path to LND REST TLS CA cert.")
+                    .num_args(1)
             )
             .arg(
                 Arg::new("db_block_cache_mb")
@@ -686,6 +716,10 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
             address_search: m.get_flag("address_search"),
             index_unspendables: m.get_flag("index_unspendables"),
             enable_mining_rest: m.get_flag("enable_mining_rest"),
+            prices_url: clap_opt(&m, "prices_url").map(|s| s.to_string()),
+            lnd_rest_url: clap_opt(&m, "lnd_rest_url").map(|s| s.to_string()),
+            lnd_macaroon_path: clap_opt(&m, "lnd_macaroon_path").map(PathBuf::from),
+            lnd_tls_cert_path: clap_opt(&m, "lnd_tls_cert_path").map(PathBuf::from),
             db_block_cache_mb: clap_parse(&m, "db_block_cache_mb"),
             db_parallelism: clap_parse(&m, "db_parallelism"),
             cors: clap_opt(&m, "cors").map(|s| s.to_string()),

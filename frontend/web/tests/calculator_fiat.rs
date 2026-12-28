@@ -1,4 +1,4 @@
-//! Calculator, fiat format, and unserved pages on the Leptos explorer.
+//! Calculator, fiat format, and shared-availability pages on the Leptos explorer.
 //! View source has to call `splora_frontend_shared`. Rendered strings come
 //! from the wrappers re-exported by `splora_web`.
 
@@ -195,7 +195,7 @@ fn calculator_fiat_and_unserved_pages_use_shared_functions() {
     assert!(!jpy.contains('\u{FFE5}'));
     assert_eq!(jpy, "\u{00A5}11057757");
     assert_eq!(switched_fiat_symbols(), ['$', '\u{00A5}', '$']);
-    assert_eq!(statistics_page_text(), "not-served");
-    assert_eq!(mining_page_text(), "not-served");
-    assert_eq!(lightning_page_text(), "not-served");
+    assert_eq!(statistics_page_text(), "served");
+    assert_eq!(mining_page_text(), "served");
+    assert_eq!(lightning_page_text(), "served");
 }

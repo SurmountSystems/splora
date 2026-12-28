@@ -5,8 +5,6 @@
 //! `.btn-warning` and `.alert` do not overlap. The alert is shown when a
 //! replacement txid is present and the transaction is not confirmed.
 
-use serde_json::Value;
-
 /// Laid-out rectangle from the shipped desktop replace-by-fee CSS.
 #[derive(Debug, Clone)]
 pub struct DesktopRbfRect {
@@ -137,27 +135,13 @@ pub fn measure_desktop_rbf_transaction_paint(
 }
 
 fn confirmed(body: &str) -> bool {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value.get("status")?.get("confirmed")?.as_bool())
+    splora_frontend_shared::parse_tx(body)
+        .map(|tx| tx.confirmed == "true")
         .unwrap_or(false)
 }
 
 fn replacement_txid(body: &str) -> Option<String> {
-    let value: Value = serde_json::from_str(body).ok()?;
-    for key in ["txReplaced", "rbfTransaction"] {
-        let Some(txid) = value
-            .get(key)
-            .and_then(|entry| entry.get("txid"))
-            .and_then(Value::as_str)
-        else {
-            continue;
-        };
-        if !txid.is_empty() {
-            return Some(txid.to_string());
-        }
-    }
-    None
+    splora_frontend_shared::parse_rbf_replaced_txid(body)
 }
 
 fn escape_html(text: &str) -> String {

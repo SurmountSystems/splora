@@ -1,7 +1,7 @@
 //! Native paint of the mobile replace-by-fee alert on the transaction tracker.
 //!
-//! The alert text comes from `splora_native::paint_mobile_rbf_tracker_alert`.
-//! This test does not construct a window and does not open a window.
+//! The alert text comes from `splora_native::paint_mobile_rbf_tracker_alert`,
+//! which paints through GPUI and `splora_frontend_shared::mobile_rbf_tracker_alert`.
 
 #[test]
 fn paint_shows_rbf_transactions_properly_mobile_tracker() {
@@ -37,4 +37,63 @@ fn paint_shows_rbf_transactions_properly_mobile_tracker() {
     assert!(!absent.contains(replaced_class), "{absent}");
     assert!(!absent.contains(replaced_by), "{absent}");
     assert!(!absent.contains(newer), "{absent}");
+
+    let shared = splora_frontend_shared::mobile_rbf_tracker_alert(Some(first), true);
+    assert_eq!(
+        replaced, shared,
+        "mobile tracker alert equals the shared tracker alert"
+    );
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rbf_mobile_tracker.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("headless().run"),
+        "mobile RBF tracker must paint through GPUI: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::mobile_rbf_tracker_alert"),
+        "mobile RBF tracker must call shared: {path:?}"
+    );
+}
+
+const RBF_02: &str = include_str!("../../shared/tests/fixtures/rbf_02.json");
+
+#[test]
+fn rbf_mobile_tracker_paints_recorded_json() {
+    splora_frontend_shared::later_rbf_mobile_tracker();
+    let trees = splora_frontend_shared::parse_rbf(RBF_02).expect("rbf_02");
+    let latest = splora_frontend_shared::parse_rbf_latest(RBF_02).expect("rbf_02 rbfLatest");
+    assert_eq!(trees, latest);
+    assert_eq!(trees.len(), 2);
+    let painted = splora_native::paint_mobile_rbf_tracker(RBF_02, true);
+    assert_eq!(painted.trees, trees);
+    assert_eq!(painted.latest, latest);
+    assert!(
+        painted.alert.contains(&latest[0].tx.txid),
+        "mobile tracker alert uses the parsed replacement txid: {}",
+        painted.alert
+    );
+    assert_eq!(painted.laid, painted.alert);
+    assert!(
+        painted.row_heights.iter().all(|height| *height > 0.0),
+        "mobile tracker alert was not laid out"
+    );
+    let not_replaced = splora_native::paint_mobile_rbf_tracker(RBF_02, false);
+    assert!(
+        not_replaced.alert.is_empty(),
+        "tracker hides the alert when the tx was not replaced"
+    );
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rbf_mobile_tracker.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("splora_frontend_shared::parse_rbf_latest("),
+        "mobile RBF tracker must call shared parse_rbf_latest: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "mobile RBF tracker hot paint must use optimize(speed): {path:?}"
+    );
 }

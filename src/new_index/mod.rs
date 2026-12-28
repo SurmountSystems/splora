@@ -2,6 +2,7 @@ pub mod db;
 mod fetch;
 mod mempool;
 pub mod precache;
+pub mod price_history;
 mod query;
 pub mod schema;
 
@@ -17,7 +18,7 @@ pub(crate) static THREAD_POOL: LazyLock<rayon::ThreadPool> = LazyLock::new(|| {
 
 pub use self::db::{DB, DBRow};
 pub use self::fetch::{BlockEntry, FetchFrom};
-pub use self::mempool::Mempool;
+pub use self::mempool::{Mempool, RbfGraph, RbfTxInfo};
 pub use self::query::Query;
 pub use self::schema::{
     ChainQuery, FundingInfo, Indexer, ScriptStats, SpendingInfo, SpendingInput, Store,

@@ -6,10 +6,15 @@ use crate::errors::*;
 use crate::new_index::BlockEntry;
 
 use jiff::Timestamp;
+use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::ser::{SerializeStruct, SerializeTuple, Serializer};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
 use std::iter::FromIterator;
 use std::slice;
+
+pub(crate) use crate::util::pool::BlockPool;
 
 const MTP_SPAN: usize = 11;
 
@@ -301,12 +306,116 @@ impl BlockStatus {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Debug, Clone)]
 pub struct BlockMeta {
-    #[serde(alias = "nTx")]
     pub tx_count: u32,
     pub size: u32,
     pub weight: u32,
+    /// Mining pool when the coinbase tagged; omitted in JSON when none.
+    /// On-disk little-endian records are a 4-tuple `(tx_count, size, weight, pool)`;
+    /// legacy 12-byte records are three u32s with no pool (see [`Self::from_txstore_bytes`]).
+    pub(crate) pool: Option<BlockPool>,
+}
+
+impl Serialize for BlockMeta {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            let mut field_count = 3;
+            if self.pool.is_some() {
+                field_count += 1;
+            }
+            let mut state = serializer.serialize_struct("BlockMeta", field_count)?;
+            state.serialize_field("tx_count", &self.tx_count)?;
+            state.serialize_field("size", &self.size)?;
+            state.serialize_field("weight", &self.weight)?;
+            if let Some(ref pool) = self.pool {
+                state.serialize_field("pool", pool)?;
+            }
+            state.end()
+        } else {
+            let mut state = serializer.serialize_tuple(4)?;
+            state.serialize_element(&self.tx_count)?;
+            state.serialize_element(&self.size)?;
+            state.serialize_element(&self.weight)?;
+            state.serialize_element(&self.pool)?;
+            state.end()
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BlockMeta {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct BlockMetaVisitor;
+        impl<'de> Visitor<'de> for BlockMetaVisitor {
+            type Value = BlockMeta;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("BlockMeta")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<BlockMeta, A::Error> {
+                let tx_count = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+                let size = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                let weight = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(2, &self))?;
+                let pool = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(3, &self))?;
+                Ok(BlockMeta {
+                    tx_count,
+                    size,
+                    weight,
+                    pool,
+                })
+            }
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<BlockMeta, A::Error> {
+                let mut tx_count = None;
+                let mut size = None;
+                let mut weight = None;
+                let mut pool = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "tx_count" | "nTx" => {
+                            tx_count = Some(map.next_value()?);
+                        }
+                        "size" => {
+                            size = Some(map.next_value()?);
+                        }
+                        "weight" => {
+                            weight = Some(map.next_value()?);
+                        }
+                        "pool" => {
+                            pool = map.next_value()?;
+                        }
+                        _ => {
+                            let _: de::IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+                Ok(BlockMeta {
+                    tx_count: tx_count.ok_or_else(|| de::Error::missing_field("tx_count"))?,
+                    size: size.ok_or_else(|| de::Error::missing_field("size"))?,
+                    weight: weight.ok_or_else(|| de::Error::missing_field("weight"))?,
+                    pool,
+                })
+            }
+        }
+        // serde-wincode rejects deserialize_any. JSON is a map; on-disk is a 4-tuple.
+        if deserializer.is_human_readable() {
+            deserializer.deserialize_map(BlockMetaVisitor)
+        } else {
+            deserializer.deserialize_tuple(4, BlockMetaVisitor)
+        }
+    }
 }
 
 pub struct BlockHeaderMeta {
@@ -325,11 +434,59 @@ impl From<&BlockEntry> for BlockMeta {
             tx_count: b.block.txdata.len() as u32,
             weight,
             size: b.size,
+            pool: pool_from_block(&b.block),
         }
     }
 }
 
+fn pool_from_block(block: &crate::chain::Block) -> Option<BlockPool> {
+    #[cfg(feature = "liquid")]
+    {
+        let _ = block;
+        None
+    }
+    #[cfg(not(feature = "liquid"))]
+    {
+        let tx = block.txdata.first()?;
+        let script = tx.input.first()?.script_sig.as_bytes();
+        crate::util::pool::match_coinbase(script).map(|p| p.to_block_pool())
+    }
+}
+
 impl BlockMeta {
+    /// Decode a txstore `M{blockhash}` value: legacy 12-byte three-u32 records
+    /// or the current 4-tuple little-endian encoding (pool as `Option`).
+    pub fn from_txstore_bytes(
+        bytes: &[u8],
+    ) -> std::result::Result<Self, crate::util::bincode_util::Error> {
+        if bytes.len() == 12 {
+            let mut tx_count = [0u8; 4];
+            let mut size = [0u8; 4];
+            let mut weight = [0u8; 4];
+            tx_count.copy_from_slice(&bytes[0..4]);
+            size.copy_from_slice(&bytes[4..8]);
+            weight.copy_from_slice(&bytes[8..12]);
+            return Ok(BlockMeta {
+                tx_count: u32::from_le_bytes(tx_count),
+                size: u32::from_le_bytes(size),
+                weight: u32::from_le_bytes(weight),
+                pool: None,
+            });
+        }
+        crate::util::bincode_util::deserialize_little(bytes)
+    }
+
+    /// Mempool `extras.pool` object (`id` / `name` / `slug`) for BlockValue wiring.
+    pub fn pool_json(&self) -> Option<serde_json::Value> {
+        self.pool.as_ref().map(|p| {
+            serde_json::json!({
+                "id": p.id,
+                "name": p.name,
+                "slug": p.slug,
+            })
+        })
+    }
+
     pub fn parse_getblock(val: ::serde_json::Value) -> Result<BlockMeta> {
         Ok(BlockMeta {
             tx_count: val
@@ -347,13 +504,16 @@ impl BlockMeta {
                 .chain_err(|| "missing weight")?
                 .as_f64()
                 .chain_err(|| "weight not a number")? as u32,
+            pool: None,
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::BlockMeta;
     use super::header_time_rfc3339;
+    use crate::util::bincode_util;
 
     #[test]
     fn unix_epoch_header_time_is_rfc3339_zulu() {
@@ -367,5 +527,47 @@ mod tests {
         let formatted = header_time_rfc3339(1_231_006_505);
         assert!(formatted.starts_with("2009-01-03T18:15:05"), "{formatted}");
         assert!(formatted.ends_with('Z'), "{formatted}");
+    }
+
+    #[test]
+    fn legacy_block_meta_without_pool_deserializes() {
+        // three little-endian u32s: tx_count=1, size=2, weight=3
+        let bytes = [1u8, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0];
+        let meta = BlockMeta::from_txstore_bytes(&bytes).expect("legacy 12-byte BlockMeta");
+        assert_eq!(meta.tx_count, 1);
+        assert_eq!(meta.size, 2);
+        assert_eq!(meta.weight, 3);
+        assert!(meta.pool.is_none());
+        assert!(meta.pool_json().is_none());
+    }
+
+    #[test]
+    fn json_getblock_without_pool_deserializes() {
+        let meta: BlockMeta = serde_json::from_value(serde_json::json!({
+            "nTx": 10,
+            "size": 20,
+            "weight": 30
+        }))
+        .unwrap();
+        assert_eq!(meta.tx_count, 10);
+        assert_eq!(meta.size, 20);
+        assert_eq!(meta.weight, 30);
+        assert!(meta.pool.is_none());
+    }
+
+    #[test]
+    fn untagged_block_meta_roundtrip_omits_pool() {
+        let meta = BlockMeta {
+            tx_count: 4,
+            size: 5,
+            weight: 6,
+            pool: None,
+        };
+        let v = serde_json::to_value(&meta).unwrap();
+        assert!(v.get("pool").is_none());
+        let bytes = bincode_util::serialize_little(&meta).unwrap();
+        let back: BlockMeta = bincode_util::deserialize_little(&bytes).unwrap();
+        assert_eq!(back.tx_count, 4);
+        assert!(back.pool.is_none());
     }
 }

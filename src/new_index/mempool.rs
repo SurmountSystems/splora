@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::iter::FromIterator;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::chain::{Network, OutPoint, Transaction, TxOut, Txid, TxidCompat, deserialize};
 use crate::config::Config;
@@ -28,6 +28,188 @@ use crate::util::{Bytes, extract_tx_prevouts, full_hash, has_prevout, is_spendab
 #[cfg(feature = "liquid")]
 use crate::elements::asset;
 
+/// Fee, size, and flags for one tx in a replacement graph. REST maps this to JSON.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RbfTxInfo {
+    pub txid: Txid,
+    pub fee: u64,
+    pub vsize: f64,
+    pub value: u64,
+    pub rate: f64,
+    pub time: u64,
+    pub rbf: bool,
+    pub full_rbf: bool,
+    pub mined: bool,
+}
+
+/// Replacement edges recorded when a mempool tx is replaced.
+#[derive(Debug, Default, Clone)]
+pub struct RbfGraph {
+    infos: HashMap<Txid, RbfTxInfo>,
+    replaced_by: HashMap<Txid, Txid>,
+    replaces: HashMap<Txid, Vec<Txid>>,
+    /// Replacer txids, oldest first.
+    order: Vec<Txid>,
+}
+
+impl RbfGraph {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    pub fn contains(&self, txid: &Txid) -> bool {
+        self.infos.contains_key(txid)
+    }
+
+    pub fn tx(&self, txid: &Txid) -> Option<&RbfTxInfo> {
+        self.infos.get(txid)
+    }
+
+    pub fn replaced_by(&self, txid: &Txid) -> Option<Txid> {
+        self.replaced_by.get(txid).copied()
+    }
+
+    pub fn replaces(&self, txid: &Txid) -> Option<&[Txid]> {
+        self.replaces.get(txid).map(|ids| ids.as_slice())
+    }
+
+    pub fn root_of(&self, txid: &Txid) -> Option<Txid> {
+        if !self.infos.contains_key(txid) {
+            return None;
+        }
+        let mut cur = *txid;
+        for _ in 0..1024 {
+            match self.replaced_by.get(&cur) {
+                Some(next) if *next != cur => cur = *next,
+                _ => break,
+            }
+        }
+        Some(cur)
+    }
+
+    /// Current tree roots, newest first. `after` skips that root and older.
+    pub fn recent_roots(&self, only_full_rbf: bool, after: Option<&Txid>) -> Vec<Txid> {
+        const LIMIT: usize = 25;
+        let after_root = after.and_then(|txid| self.root_of(txid));
+        let mut ready = after_root.is_none();
+        let mut used = HashSet::new();
+        let mut trees = Vec::new();
+        for replacer in self.order.iter().rev() {
+            let Some(root) = self.root_of(replacer) else {
+                continue;
+            };
+            if Some(root) == after_root {
+                ready = true;
+                continue;
+            }
+            if !ready || !used.insert(root) {
+                continue;
+            }
+            if only_full_rbf && !self.tree_is_full_rbf(&root) {
+                continue;
+            }
+            trees.push(root);
+            if trees.len() >= LIMIT {
+                break;
+            }
+        }
+        trees
+    }
+
+    /// Record that `replaced_by` took the place of `replaced` (shared inputs).
+    pub fn record(&mut self, replaced: Vec<RbfTxInfo>, mut replaced_by: RbfTxInfo) {
+        if replaced.is_empty() {
+            return;
+        }
+        if self.replaces.contains_key(&replaced_by.txid) {
+            return;
+        }
+        if !replaced
+            .iter()
+            .any(|tx| !self.replaced_by.contains_key(&tx.txid))
+        {
+            return;
+        }
+        replaced_by.full_rbf = replaced.iter().any(|tx| !tx.rbf);
+        let new_id = replaced_by.txid;
+        self.infos.insert(new_id, replaced_by);
+        let mut child_ids = Vec::new();
+        for tx in replaced {
+            if self.replaced_by.contains_key(&tx.txid) {
+                continue;
+            }
+            self.replaced_by.insert(tx.txid, new_id);
+            child_ids.push(tx.txid);
+            self.infos.entry(tx.txid).or_insert(tx);
+        }
+        if child_ids.is_empty() {
+            self.infos.remove(&new_id);
+            return;
+        }
+        self.replaces.insert(new_id, child_ids);
+        self.order.push(new_id);
+    }
+
+    fn tree_is_full_rbf(&self, root: &Txid) -> bool {
+        if self.tx(root).is_some_and(|tx| tx.full_rbf) {
+            return true;
+        }
+        self.replaces(root).is_some_and(|children| {
+            children.iter().any(|child| {
+                self.tx(child).is_some_and(|tx| !tx.rbf) || self.tree_is_full_rbf(child)
+            })
+        })
+    }
+}
+
+struct PendingRbf {
+    info: RbfTxInfo,
+    conflict_ids: Vec<Txid>,
+    conflict_removed: Vec<RbfTxInfo>,
+}
+
+fn tx_signals_rbf(tx: &Transaction) -> bool {
+    tx.input
+        .iter()
+        .any(|txin| txin.sequence.to_consensus_u32() < 0xfffffffe)
+}
+
+fn unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn rbf_info_from_fee(
+    txid: Txid,
+    feeinfo: &TxFeeInfo,
+    value: u64,
+    time: u64,
+    rbf: bool,
+) -> RbfTxInfo {
+    let vsize = f64::from(feeinfo.vsize);
+    RbfTxInfo {
+        txid,
+        fee: feeinfo.fee,
+        vsize,
+        value,
+        rate: if vsize > 0.0 {
+            feeinfo.fee as f64 / vsize
+        } else {
+            0.0
+        },
+        time,
+        rbf,
+        full_rbf: false,
+        mined: false,
+    }
+}
+
 pub struct Mempool {
     chain: Arc<ChainQuery>,
     config: Arc<Config>,
@@ -37,6 +219,11 @@ pub struct Mempool {
     edges: HashMap<OutPoint, (Txid, u32)>,          // OutPoint -> (spending_txid, spending_vin)
     recent: VecDeque<TxOverview>,                   // The N most recent txs to enter the mempool
     backlog_stats: (BacklogStats, Instant),
+    rbf: RbfGraph,
+    /// Spends of txs dropped in this update cycle, keyed by the spent outpoint.
+    recent_removed: HashMap<OutPoint, RbfTxInfo>,
+    seen_at: HashMap<Txid, u64>,
+    tx_value: HashMap<Txid, u64>,
 
     // monitoring
     latency: HistogramVec, // mempool requests latency
@@ -69,6 +256,10 @@ impl Mempool {
             history: HashMap::new(),
             edges: HashMap::new(),
             recent: VecDeque::with_capacity(config.mempool_recent_txs_size),
+            rbf: RbfGraph::new(),
+            recent_removed: HashMap::new(),
+            seen_at: HashMap::new(),
+            tx_value: HashMap::new(),
             backlog_stats: (
                 BacklogStats::default(),
                 Instant::now() - Duration::from_secs(config.mempool_backlog_stats_ttl),
@@ -391,6 +582,67 @@ impl Mempool {
         HashSet::from_iter(self.txstore.keys().cloned())
     }
 
+    pub fn rbf_graph(&self) -> &RbfGraph {
+        &self.rbf
+    }
+
+    fn rbf_tx_info(&self, txid: Txid) -> Option<RbfTxInfo> {
+        if let Some(info) = self.rbf.tx(&txid) {
+            return Some(info.clone());
+        }
+        let tx = self.txstore.get(&txid)?;
+        let feeinfo = self.feeinfo.get(&txid)?;
+        let value = self.tx_value.get(&txid).copied().unwrap_or(0);
+        let time = self.seen_at.get(&txid).copied().unwrap_or(0);
+        Some(rbf_info_from_fee(
+            txid,
+            feeinfo,
+            value,
+            time,
+            tx_signals_rbf(tx),
+        ))
+    }
+
+    fn pending_rbf(
+        &self,
+        txid: Txid,
+        tx: &Transaction,
+        feeinfo: &TxFeeInfo,
+        value: u64,
+        time: u64,
+    ) -> Option<PendingRbf> {
+        let mut seen = HashSet::new();
+        let mut conflict_ids = Vec::new();
+        let mut conflict_removed = Vec::new();
+        for txi in tx.input.iter().filter(|txi| has_prevout(txi)) {
+            let outpoint = txi.previous_output;
+            if let Some((conflict_id, _)) = self.edges.get(&outpoint)
+                && *conflict_id != txid
+                && seen.insert(*conflict_id)
+            {
+                conflict_ids.push(*conflict_id);
+                if let Some(info) = self.rbf_tx_info(*conflict_id) {
+                    conflict_removed.push(info);
+                }
+            }
+            if let Some(info) = self.recent_removed.get(&outpoint)
+                && info.txid != txid
+                && seen.insert(info.txid)
+            {
+                conflict_ids.push(info.txid);
+                conflict_removed.push(info.clone());
+            }
+        }
+        if conflict_removed.is_empty() {
+            return None;
+        }
+        Some(PendingRbf {
+            info: rbf_info_from_fee(txid, feeinfo, value, time, tx_signals_rbf(tx)),
+            conflict_ids,
+            conflict_removed,
+        })
+    }
+
     pub fn update(mempool: &RwLock<Mempool>, daemon: &Daemon) -> Result<()> {
         // 1. Start the metrics timer and get the current mempool txids
         // [LOCK] Takes read lock for whole scope.
@@ -519,6 +771,24 @@ impl Mempool {
             // Get feeinfo for caching and recent tx overview
             let feeinfo = TxFeeInfo::new(tx, &prevouts, self.config.network_type);
 
+            #[cfg(not(feature = "liquid"))]
+            let value: u64 = prevouts
+                .values()
+                .map(|prevout| prevout.value.to_sat())
+                .sum();
+            #[cfg(feature = "liquid")]
+            let value: u64 = 0;
+            let time = *self.seen_at.entry(txid).or_insert_with(unix_secs);
+            self.tx_value.insert(txid, value);
+            if let Some(pending) = self.pending_rbf(txid, tx, &feeinfo, value, time)
+                && !pending.conflict_ids.is_empty()
+            {
+                for txi in tx.input.iter().filter(|txi| has_prevout(txi)) {
+                    self.recent_removed.remove(&txi.previous_output);
+                }
+                self.rbf.record(pending.conflict_removed, pending.info);
+            }
+
             // recent is a capped VecDeque: newest at the front, oldest dropped from the back.
             push_front_capped(
                 &mut self.recent,
@@ -528,10 +798,7 @@ impl Mempool {
                     fee: feeinfo.fee,
                     vsize: feeinfo.vsize,
                     #[cfg(not(feature = "liquid"))]
-                    value: prevouts
-                        .values()
-                        .map(|prevout| prevout.value.to_sat())
-                        .sum(),
+                    value,
                 },
             );
 
@@ -667,6 +934,22 @@ impl Mempool {
             .observe(to_remove.len() as f64);
         let _timer = self.latency.with_label_values(&["remove"]).start_timer();
 
+        // A later add() in this update cycle matches replacements by shared inputs.
+        self.recent_removed.clear();
+        let mut stash: Vec<(OutPoint, RbfTxInfo)> = Vec::new();
+        for txid in &to_remove {
+            if let Some(info) = self.rbf_tx_info(**txid)
+                && let Some(tx) = self.txstore.get(*txid)
+            {
+                for txi in tx.input.iter().filter(|txi| has_prevout(txi)) {
+                    stash.push((txi.previous_output, info.clone()));
+                }
+            }
+        }
+        for (outpoint, info) in stash {
+            self.recent_removed.insert(outpoint, info);
+        }
+
         for txid in &to_remove {
             self.txstore
                 .remove(*txid)
@@ -676,6 +959,8 @@ impl Mempool {
                 warn!("missing mempool tx feeinfo {}", txid);
                 None
             });
+            self.seen_at.remove(*txid);
+            self.tx_value.remove(*txid);
         }
 
         // TODO: make it more efficient (currently it takes O(|mempool|) time)

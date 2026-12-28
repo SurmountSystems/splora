@@ -1,7 +1,7 @@
-//! Paths this indexer does not serve. They are not registered routes.
+//! Availability for statistics, mining, prices, replace-by-fee, and lightning.
 
-/// `"not-served"` for statistics, mining, prices, replace-by-fee paths, and
-/// any path that contains `lightning`. `/api/v1/tx/<txid>/rbf` is not-served.
+/// `"served"` for statistics, mining, prices, replace-by-fee paths, and
+/// any path that contains `lightning`. `/api/v1/tx/<txid>/rbf` is served.
 /// `GET /tx/<txid>` is not that path. Other paths return `"not-checked"`.
 pub fn route_availability(path: &str) -> &'static str {
     if path == "/api/v1/statistics"
@@ -12,7 +12,7 @@ pub fn route_availability(path: &str) -> &'static str {
         || path == "/api/v1/fullrbf/replacements"
         || is_api_v1_tx_rbf(path)
     {
-        "not-served"
+        "served"
     } else {
         "not-checked"
     }

@@ -19,9 +19,9 @@ use splora_frontend_shared::{
     parse_block_height, parse_block_raw_hex, parse_block_status, parse_block_txid,
     parse_block_txids, parse_mempool_txids, parse_merkle_proof, parse_merkleblock_proof,
     parse_outspend, parse_outspends, parse_package, parse_scripthash, parse_scripthashes_txs,
-    parse_tx, parse_tx_hex, parse_tx_raw_hex, rbf_socket_trees, route_availability,
-    sat_per_vbyte_from_vsize, sat_per_vbyte_from_weight, sats_fiat_usd, sats_to_btc,
-    scripthash_path, scripthash_txs_chain_page_path, scripthash_txs_mempool_path,
+    parse_tx, parse_tx_hex, parse_tx_raw_hex, rbf_page_initial, rbf_socket_trees,
+    route_availability, sat_per_vbyte_from_vsize, sat_per_vbyte_from_weight, sats_fiat_usd,
+    sats_to_btc, scripthash_path, scripthash_txs_chain_page_path, scripthash_txs_mempool_path,
     scripthash_txs_path, scripthash_utxo_path, scripthashes_txs_body, scripthashes_txs_path,
     switch_usd_jpy_usd, test_txs_path, truncate_btc_decimals, tx_hex_path, tx_merkle_proof_path,
     tx_merkleblock_proof_path, tx_outspend_path, tx_outspends_path, tx_path, tx_raw_path,
@@ -1335,7 +1335,8 @@ impl RbfScreen {
     }
 
     /// GET `/api/v1/replacements` and GET `/api/v1/fullrbf/replacements`.
-    /// A socket fixture already stored by `set_query` replaces those empty lists.
+    /// Opening empty lists paint `rbf_page_initial`. A socket fixture already
+    /// stored by `set_query` replaces those empty lists via `rbf_socket_trees`.
     pub fn load<G: ExplorerGet>(&mut self, client: &ExplorerClient<G>) -> Result<(), ClientError> {
         if !self.socket.is_empty() {
             let trees =
@@ -1343,10 +1344,15 @@ impl RbfScreen {
             self.lines = render_replacement_tree(trees.tree_len as usize);
             return Ok(());
         }
+        let opening = rbf_page_initial();
         let replacements = read_required(client, REPLACEMENTS_PATH)?;
         let full_rbf = read_required(client, FULLRBF_REPLACEMENTS_PATH)?;
         let count = json_list_len(&replacements)? + json_list_len(&full_rbf)?;
-        self.lines = render_replacement_tree(count);
+        self.lines = if count == 0 {
+            render_opening_rbf(&opening)
+        } else {
+            render_replacement_tree(count)
+        };
         Ok(())
     }
 
@@ -1371,9 +1377,18 @@ fn json_list_len(body: &str) -> Result<usize, ClientError> {
     Ok(list.len())
 }
 
+fn render_opening_rbf(opening: &splora_frontend_shared::RbfPageInitial) -> String {
+    let tree_len = opening.replacement_tree_len.unwrap_or(0);
+    if opening.shows_no_replacements {
+        format!("{NO_REPLACEMENTS_LINE}\ntree count {tree_len}")
+    } else {
+        format!("tree count {tree_len}")
+    }
+}
+
 fn render_replacement_tree(count: usize) -> String {
     if count == 0 {
-        format!("{NO_REPLACEMENTS_LINE}\ntree count {count}")
+        render_opening_rbf(&rbf_page_initial())
     } else {
         format!("tree count {count}")
     }
@@ -8916,9 +8931,9 @@ mod tests {
                 page_rec.get_paths()
             );
             assert!(page_rec.post_paths().is_empty(), "{label}");
-            assert_eq!(page, "not-served");
+            assert_eq!(page, "served");
             assert_painted_screen(&page_host, label);
-            assert_view(&page_host, &["not-served"]);
+            assert_view(&page_host, &["served"]);
             let painted = painted_of(&page_host);
             assert_no_private_key(&painted);
             let lower = page_host.rendered().to_ascii_lowercase();
@@ -9096,11 +9111,11 @@ mod tests {
             }
         }
 
-        assert_eq!(statistics_page_text(), "not-served");
-        assert_eq!(mining_page_text(), "not-served");
+        assert_eq!(statistics_page_text(), "served");
+        assert_eq!(mining_page_text(), "served");
         assert_eq!(graphs_page_text(), "Mempool by vBytes (sat/vByte)");
-        assert_eq!(hashrate_page_text(), "not-served");
-        assert_eq!(lightning_page_text(), "not-served");
+        assert_eq!(hashrate_page_text(), "served");
+        assert_eq!(lightning_page_text(), "served");
         assert_eq!(price_chart_page_text(), "not-checked");
 
         let links = Dashboard::new().links();
@@ -9654,7 +9669,14 @@ mod tests {
         host.push_str(&asset);
         let _ = host.reload();
         let painted = painted_of(&host);
-        assert!(painted.contains("not-served"), "{painted}");
+        assert_eq!(
+            splora_frontend_shared::route_availability("/v1/mining"),
+            "served"
+        );
+        assert!(
+            painted.contains("served") && !painted.contains("not-served"),
+            "{painted}"
+        );
         assert!(!painted.contains("Tether USD"), "{painted}");
     }
 }

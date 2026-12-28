@@ -51,9 +51,14 @@ getrandom = { version = "0.4", default-features = false, features = ["wasm_js"] 
 nostr = { version = "=0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
 
 # Indexer library name is `electrs`. Package name is `splora`.
-# Host-only: wasm clippy --all-targets cannot compile rocksdb/aws-lc.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-splora = { path = "../.." }
+# Optional host-only [dependencies] (cargo 1.101 forbids optional
+# dev-dependencies). Default nextest/clippy must not compile
+# librocksdb-sys / bindgen. Enable with `--features indexer-host`.
+[features]
+indexer-host = ["dep:splora"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+splora = { path = "../..", optional = true }
 
 # Extra-disk cannot fetch laptop git clones under ~/.cache/splora-patches.
 # This workspace has no crates-io patch table. crates.io tracing, throw_error,

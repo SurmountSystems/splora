@@ -2,6 +2,9 @@ use crate::FAIL_CLOSED;
 use crate::browser::browser_signer_present;
 #[cfg(target_arch = "wasm32")]
 use crate::browser::{page_origin, signed_get};
+use crate::graphs_screen::graphs_page_markup;
+use crate::hashrate_page::hashrate_page_markup;
+use crate::lightning_page::lightning_page_markup;
 use crate::liquid::{
     asset_cards_markup, asset_confirmed_page_request, asset_history_markup, liquid_asset_requests,
     registry_entry_markup, registry_entry_request, registry_list_markup, registry_list_request,
@@ -13,6 +16,7 @@ use crate::local_pages::{
     price_chart_page_text, statistics_page_text, switched_fiat_symbols, truncated_btc_text,
     usd_fixture_text,
 };
+use crate::mining_page::mining_page_markup;
 use crate::models::{
     parse_block_json, parse_blocks_json, parse_fee_estimates, parse_mempool_summary_json,
     parse_transaction_json, parse_transactions_json, parse_utxos_json,
@@ -2036,6 +2040,7 @@ fn MiningPage() -> impl IntoView {
         <h1>"Mining"</h1>
         <p>{availability}</p>
         <p>{page}</p>
+        <div inner_html=mining_page_markup></div>
     }
 }
 
@@ -2047,6 +2052,7 @@ fn LightningPage() -> impl IntoView {
         <h1>"Lightning"</h1>
         <p>{availability}</p>
         <p>{page}</p>
+        <div inner_html=lightning_page_markup></div>
     }
 }
 
@@ -2058,6 +2064,7 @@ fn GraphsPage() -> impl IntoView {
         <h1>"Graphs"</h1>
         <p>{availability}</p>
         <p>{page}</p>
+        <div inner_html=graphs_page_markup></div>
     }
 }
 
@@ -2069,6 +2076,7 @@ fn HashratePage() -> impl IntoView {
         <h1>"Hashrate"</h1>
         <p>{availability}</p>
         <p>{page}</p>
+        <div inner_html=hashrate_page_markup></div>
     }
 }
 
@@ -2331,6 +2339,7 @@ pub fn App() -> impl IntoView {
                     <Route path=path!("lightning") view=LightningPage/>
                     <Route path=path!("graphs") view=GraphsPage/>
                     <Route path=path!("hashrate") view=HashratePage/>
+                    <Route path=path!("rbf") view=RbfPage/>
                     <Route path=path!("price-chart") view=PriceChartPage/>
                     <Route path=path!("terms-of-service") view=TermsPage/>
                     <Route path=path!("privacy-policy") view=PrivacyPage/>

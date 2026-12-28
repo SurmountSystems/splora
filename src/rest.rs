@@ -18,6 +18,12 @@ use crate::util::{
     full_hash, get_innerscripts, get_tx_fee, has_prevout, is_coinbase, transaction_sigop_count,
 };
 
+mod lightning;
+mod mining;
+mod prices;
+mod rbf;
+mod statistics;
+
 #[cfg(not(feature = "liquid"))]
 use bitcoin::consensus::encode;
 
@@ -1282,6 +1288,48 @@ fn handle_request(
     };
 
     info!("handle {:?} {:?}", method, uri);
+    let query_string = uri.query().unwrap_or("");
+    if method == Method::GET && mining::is_mining_path(&path) {
+        return mining::handle(method.as_str(), &path, query_string, query, config);
+    }
+    if method == Method::GET
+        && ((path.first() == Some(&"v1") && path.get(1) == Some(&"statistics"))
+            || (path.first() == Some(&"api")
+                && path.get(1) == Some(&"v1")
+                && path.get(2) == Some(&"statistics")))
+    {
+        return statistics::handle(method.as_str(), &path, query_string, query, config);
+    }
+    if method == Method::GET
+        && ((path.first() == Some(&"v1")
+            && matches!(
+                path.get(1).copied(),
+                Some("prices") | Some("historical-price")
+            ))
+            || (path.first() == Some(&"api")
+                && path.get(1) == Some(&"v1")
+                && matches!(
+                    path.get(2).copied(),
+                    Some("prices") | Some("historical-price")
+                )))
+    {
+        let mut history = prices::DbPriceHistory::new(query.chain().store().prices_db());
+        let body = prices::handle(
+            method.as_str(),
+            &path,
+            Some(query_string),
+            config.prices_url.as_deref(),
+            &prices::fetch_prices_bytes,
+            &mut history,
+        );
+        return Ok(prices::into_http_response(body));
+    }
+    if method == Method::GET && rbf::rbf_route(&path).is_some() {
+        return rbf::handle(method.as_str(), &path, query_string, query, config);
+    }
+    if method == Method::GET && lightning::is_lightning_path(&path) {
+        return lightning::handle(method.as_str(), &path, query_string, query, config);
+    }
     match (
         &method,
         path.first(),

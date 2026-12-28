@@ -2,9 +2,10 @@
 //!
 //! Text and bitcoin visibility come from
 //! `splora_frontend_shared::shows_calculator_form_after_price_feed_loads`.
-//! That return has no icon visibility, so this module does not paint icon
-//! labels. The window is opened headless and closed before this function
-//! returns.
+//! Quotes come from `splora_frontend_shared::parse_prices` on recorded
+//! `GET /v1/prices` JSON. That return has no icon visibility, so this
+//! module does not paint icon labels. The window is opened headless and
+//! closed before this function returns.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,6 +15,7 @@ use gpui::{
     point, prelude::*, px, size,
 };
 use gpui_platform::headless;
+use splora_frontend_shared::Prices;
 
 /// Width of one painted row, in pixels.
 const ROW_WIDTH: f32 = 720.0;
@@ -33,6 +35,8 @@ pub struct ShowsCalculatorFormAfterPriceFeedLoadsPaint {
     pub form_row: String,
     /// Height in pixels of each laid-out row.
     pub row_heights: Vec<f32>,
+    /// Shared `parse_prices` result for the recorded body.
+    pub parsed: Prices,
 }
 
 struct CalculatorFormAfterPriceFeedView {
@@ -42,6 +46,7 @@ struct CalculatorFormAfterPriceFeedView {
 }
 
 impl Render for CalculatorFormAfterPriceFeedView {
+    #[optimize(speed)]
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let mut column = div()
             .id("shows-calculator-form-after-price-feed-loads")
@@ -58,6 +63,7 @@ impl Render for CalculatorFormAfterPriceFeedView {
     }
 }
 
+#[optimize(speed)]
 fn text_row(
     index: usize,
     line: String,
@@ -113,15 +119,22 @@ fn read_laid_out(
 
 /// Paint the loaded calculator form.
 ///
-/// Opens one headless window, draws one row per shared form line, and quits
-/// before returning. Icon labels are omitted because the shared return does
-/// not say any icon is visible.
-pub fn paint_shows_calculator_form_after_price_feed_loads()
--> ShowsCalculatorFormAfterPriceFeedLoadsPaint {
+/// Opens one headless window, draws one row per shared form line plus the
+/// parsed USD, JPY, and time quotes, and quits before returning. Icon
+/// labels are omitted because the shared return does not say any icon is
+/// visible.
+#[optimize(speed)]
+pub fn paint_shows_calculator_form_after_price_feed_loads(
+    body: &str,
+) -> ShowsCalculatorFormAfterPriceFeedLoadsPaint {
+    let parsed = splora_frontend_shared::parse_prices(body).expect("recorded prices JSON");
     let form = splora_frontend_shared::shows_calculator_form_after_price_feed_loads();
     let text = form.text.clone();
     let bitcoin_visible = form.bitcoin_visible;
-    let lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    lines.push(format!("USD {}", parsed.usd));
+    lines.push(format!("JPY {}", parsed.jpy));
+    lines.push(format!("time {}", parsed.time));
     let texts: Vec<Rc<RefCell<Option<String>>>> = (0..lines.len())
         .map(|_| Rc::new(RefCell::new(None)))
         .collect();
@@ -161,5 +174,6 @@ pub fn paint_shows_calculator_form_after_price_feed_loads()
         bitcoin_visible,
         form_row,
         row_heights,
+        parsed,
     }
 }

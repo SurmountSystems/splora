@@ -1,0 +1,11 @@
+{
+  "alias": "alice",
+  "public_key": "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "channels": 12,
+  "capacity": 5000000,
+  "fee_rate": 1,
+  "base_fee_mtokens": 1000,
+  "min_htlc_mtokens": 1000,
+  "max_htlc_mtokens": 990000000,
+  "cltv_delta": 40
+}
