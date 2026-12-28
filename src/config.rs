@@ -981,13 +981,18 @@ mod tests {
             "rocksdbMoldLink must not require mold in .comment"
         );
         assert!(
-            flake.contains("isMenheraCargoConfig")
-                && flake.contains("isIncludeStrPackaging")
+            flake.contains("isIncludeStrPackaging")
                 && flake.contains("filterCargoSources")
                 && flake.contains("base == \"rust-toolchain.toml\"")
                 && flake.contains("base == \"justfile\"")
                 && flake.contains("base == \"SECURITY.md\""),
-            "crane src must keep include_str packaging files, justfile, SECURITY.md, and omit Menhera config"
+            "crane src must keep include_str packaging files, justfile, and SECURITY.md"
+        );
+        assert!(
+            !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(".cargo/config.toml")
+                .exists(),
+            "repo-root .cargo/config.toml must not exist; fetch uses crates.io plus Cargo.lock plus cargo-deny and cargo-audit"
         );
         assert!(
             flake.contains("base == \"nextest.toml\""),

@@ -11,13 +11,15 @@ stays `/var/lib/splora/allow-npubs`. Those review items are not leftover.
 ## Already in the tree (do not re-open)
 
 The crate is named `splora`. Crane builds `splora` and `splora-liquid`.
-`.cargo/config.toml` rewrites crates.io to the Menhera 7-day sparse index
-for laptop `cargo`. Crane `src` omits that file and keeps `Cargo.lock`.
+Fetch uses crates.io. `Cargo.lock` pins exact crates. `cargo-deny.toml` and
+`.cargo/audit.toml` enforce the policy. There is no repo-root
+`.cargo/config.toml`. Crane `src` keeps `Cargo.lock`.
 Crane `src` is `lib.cleanSource` plus `filterCargoSources`, plus
-`flake.nix`, `nix/module.nix`, and `rust-toolchain`, so `src/config.rs`
-tests can `include_str!` those files. It still omits `.cargo/config.toml`.
+`flake.nix`, `nix/module.nix`, and `rust-toolchain.toml`, so `src/config.rs`
+tests can `include_str!` those files.
 After vendor, `buildDepsOnly`, `buildPackage`, and nextest pass
-`--offline --locked`, so Nix does not query `index.crates.menhera.org`.
+`--offline --locked`, so Nix vendors from `Cargo.lock` and does not query a
+crate index after vendor.
 That flake fix is in the tree. 2026-09-01 `just check-remote` after
 the include_str src union passed (`all checks passed!`). 2026-09-09
 `just check-remote` (`nix flake check`) also exited 0 in about 12
@@ -40,8 +42,8 @@ That omit is not a fail. `bitcoind` and
 flake sources (`nix/bitcoind.nix`, `nix/elementsd.nix`, the secp patch,
 `src/bin/splora-http.rs`, `src/http_front/`) are tracked. They did not
 block that run.
-`cargo-deny.toml` allows the crates.io index URL that lockfiles still
-record after that rewrite. Fetch still uses Menhera. Unknown git sources
+`cargo-deny.toml` allows the crates.io index URL. Fetch uses crates.io.
+Unknown git sources
 are denied. Duplicate crate versions this tree cannot unify are skipped
 in `[bans.skip]` with a reason each (bitcoin 0.32 versus nostr 0.45,
 tungstenite rand 0.8 versus nostr rand 0.10, bindgen/cc shlex, direct
@@ -61,7 +63,7 @@ patch pin). The flake uses `pkgs.rust-bin.stable."1.98.1".default`.
 The rust-overlay lock is `26a71e661c47bd21a05d06fec749f3f7c75e9d12`
 after the 2026-09-19 `nix flake update`. rustc stays **1.98.1**.
 `hyper` is **1.11.1** (h2 **0.4.19**). Indexer REST and queue unix HTTP set `http1::Builder::header_read_timeout` to 10 seconds with `TokioTimer`. The clap 4 default for `--db-block-cache-mb` is 24. There is no `--allow-npubs` list flag. `--allow-npubs-file` stays.
-`.cargo/config.toml` still rewrites crates.io to Menhera 7-day. The 2026-08-31
+The 2026-08-31
 lock refresh pinned `prometheus` 0.14.0 with default
 features off, clap **4.6.6**, stderrlog **0.6.0**, and `serde-wincode`
 **0.1.2** / `wincode` **0.6.1**. `wincode` **0.6.1** is a direct
@@ -600,8 +602,7 @@ already allowed rustls `0.23`. No manifest edit. `cargo audit` on
 2026-09-22 exited 0. No audit rows remain.
 [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285)
 (accessed: 2026-09-22) is closed by that lock, not by an ignore. Do
-not `[advisories] ignore`. The ignore list stays empty. Do not fetch
-crates.io to skip the Menhera wait. bitcoin is **0.32.102**. rocksdb
+not `[advisories] ignore`. The ignore list stays empty. bitcoin is **0.32.102**. rocksdb
 is **0.24.0** (`librocksdb-sys` **0.17.3+10.4.2**). Do not bump
 bitcoin to 0.33-beta. Do not bump rocksdb off 0.24. `just check-local`
 on 2026-09-22 exited 0 (fmt, clippy `-D warnings`, deny, and audit).

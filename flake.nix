@@ -99,20 +99,18 @@
           # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
-          # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.
-          # Crane must not copy it: after vendor, cargo would still query
-          # index.crates.menhera.org. Keep Cargo.lock.
-          # cleanCargoSource omits flake.nix, nix/module.nix, justfile, and
-          # rust-toolchain.toml that src/config.rs tests include_str. Do not
-          # require the deleted rust-toolchain basename. filterCargoSources
-          # also drops SECURITY.md (not .rs/.toml); tests/security_policy.rs
+          # Keep flake.nix, rust-toolchain.toml, justfile, SECURITY.md,
+          # nextest.toml, and nix/module.nix so src/config.rs tests can
+          # include_str those files. Do not require the deleted
+          # rust-toolchain basename. filterCargoSources also drops
+          # SECURITY.md (not .rs/.toml); tests/security_policy.rs
           # path-exists it at the repo root, so keep that basename.
           # Keep .config/nextest.toml (basename nextest.toml) so cargo-nextest
           # retries stay in crane src. Keep frontend json/txt/hex fixtures
           # used by include_str. Native .cargo/audit.toml is a .toml and
-          # stays; Menhera config.toml does not.
+          # stays.
           # Compose filterCargoSources from the unfiltered tree so those
-          # stay in src without pulling the Menhera rewrite.
+          # packaging files and test fixtures stay in src.
           src = lib.cleanSourceWith {
             src = lib.cleanSource ./.;
             filter =
@@ -121,8 +119,6 @@
                 p = toString path;
                 base = baseNameOf p;
                 parent = baseNameOf (dirOf p);
-                isMenheraCargoConfig =
-                  parent == ".cargo" && (base == "config.toml" || base == "config");
                 isIncludeStrPackaging =
                   base == "flake.nix"
                   || base == "rust-toolchain.toml"
@@ -147,12 +143,9 @@
                     && (type == "directory" || lib.hasSuffix ".scss" base)
                   );
               in
-              !isMenheraCargoConfig
-              && (
-                craneLib.filterCargoSources path type
-                || isIncludeStrPackaging
-                || isTestData
-              );
+              craneLib.filterCargoSources path type
+              || isIncludeStrPackaging
+              || isTestData;
             name = "source";
           };
 
