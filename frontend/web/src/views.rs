@@ -2040,7 +2040,7 @@ fn MiningPage() -> impl IntoView {
         <h1>"Mining"</h1>
         <p>{availability}</p>
         <p>{page}</p>
-        <div inner_html=mining_page_markup></div>
+        <div inner_html=mining_page_markup()></div>
     }
 }
 
@@ -2052,7 +2052,7 @@ fn LightningPage() -> impl IntoView {
         <h1>"Lightning"</h1>
         <p>{availability}</p>
         <p>{page}</p>
-        <div inner_html=lightning_page_markup></div>
+        <div inner_html=lightning_page_markup()></div>
     }
 }
 
@@ -2064,7 +2064,7 @@ fn GraphsPage() -> impl IntoView {
         <h1>"Graphs"</h1>
         <p>{availability}</p>
         <p>{page}</p>
-        <div inner_html=graphs_page_markup></div>
+        <div inner_html=graphs_page_markup()></div>
     }
 }
 
@@ -2076,7 +2076,7 @@ fn HashratePage() -> impl IntoView {
         <h1>"Hashrate"</h1>
         <p>{availability}</p>
         <p>{page}</p>
-        <div inner_html=hashrate_page_markup></div>
+        <div inner_html=hashrate_page_markup()></div>
     }
 }
 

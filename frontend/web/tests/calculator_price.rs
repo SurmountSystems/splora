@@ -1,6 +1,6 @@
 //! The calculator names `/v1/prices` through `route_availability`.
-//! This indexer does not serve that feed, so the shown sentence is `not-served`.
-//! Amount inputs call shared fixture conversion. A live price feed is not served.
+//! That path is served. Amount inputs call shared fixture conversion.
+//! The calculator does not fetch the indexer.
 
 use splora_frontend_shared::route_availability;
 
@@ -64,8 +64,8 @@ fn quoted_route_arg(body: &str) -> String {
 }
 
 #[test]
-fn calculator_shows_v1_prices_not_served() {
-    assert_eq!(route_availability("/v1/prices"), "not-served");
+fn calculator_shows_v1_prices_served() {
+    assert_eq!(route_availability("/v1/prices"), "served");
 
     let calculator = component_body(views_source(), "CalculatorPage");
     assert!(
@@ -83,6 +83,10 @@ fn calculator_shows_v1_prices_not_served() {
     assert!(
         !calculator.contains("\"not-served\""),
         "CalculatorPage hardcodes not-served"
+    );
+    assert!(
+        !calculator.contains("\"served\""),
+        "CalculatorPage hardcodes served"
     );
     assert!(
         calculator.to_ascii_lowercase().matches("<input").count() >= 3,
