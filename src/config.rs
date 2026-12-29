@@ -1238,4 +1238,44 @@ mod tests {
                 .unwrap();
         assert_ne!(allow_parent, out_parent);
     }
+
+    /// Named contract: appliance bitcoind is Bitcoin Core 32.2 from
+    /// `nix/bitcoind.nix`, not 31.1. Hash is the verified bitcoincore.org
+    /// SHA-256 (hex or Nix SRI).
+    #[test]
+    fn bitcoind_package_is_core_32_2() {
+        let src = include_str!("../nix/bitcoind.nix");
+        assert!(
+            src.contains("version = \"32.2\""),
+            "nix/bitcoind.nix must pin version 32.2"
+        );
+        assert!(
+            src.contains("690b67bddadc5e86f12b375b23524f55d33608d39278d0d0e5391af59d19bc6b")
+                || src.contains("sha256-aQtnvdrcXobxKzdbI1JPVdM2CNOSeNDQ5Tka9Z0ZvGs="),
+            "nix/bitcoind.nix must pin the verified Core 32.2 SHA-256"
+        );
+        assert!(
+            !src.contains("version = \"31.1\""),
+            "nix/bitcoind.nix must not pin Core 31.1"
+        );
+    }
+
+    /// Named contract: bitcoind links system `pkgs.secp256k1` via
+    /// `WITH_SYSTEM_LIBSECP256K1`. The 31.1 patch file is not the living pin.
+    #[test]
+    fn bitcoind_package_links_system_libsecp256k1() {
+        let src = include_str!("../nix/bitcoind.nix");
+        assert!(
+            src.contains("(lib.cmakeBool \"WITH_SYSTEM_LIBSECP256K1\" true)"),
+            "nix/bitcoind.nix must set WITH_SYSTEM_LIBSECP256K1 true"
+        );
+        assert!(
+            src.lines().any(|line| line.trim() == "secp256k1"),
+            "nix/bitcoind.nix buildInputs must include secp256k1"
+        );
+        assert!(
+            !src.contains("bitcoin-31.1-with-system-libsecp256k1.patch"),
+            "nix/bitcoind.nix must not apply the Core 31.1 secp patch"
+        );
+    }
 }

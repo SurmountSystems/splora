@@ -1,0 +1,5 @@
+{
+  "feerate": 0.00001000,
+  "estimator": "block_policy",
+  "blocks": 2
+}

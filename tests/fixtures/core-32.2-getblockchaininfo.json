@@ -1,0 +1,17 @@
+{
+  "chain": "main",
+  "blocks": 925014,
+  "headers": 925014,
+  "bestblockhash": "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f",
+  "bits": "1701c1a5",
+  "target": "00000000000000000001c1a50000000000000000000000000000000000000000",
+  "difficulty": 87900000000000.0,
+  "time": 1767000000,
+  "mediantime": 1766996400,
+  "verificationprogress": 0.99999,
+  "initialblockdownload": false,
+  "chainwork": "0000000000000000000000000000000000000000e3b0c44298fc1c149afbf4c8",
+  "size_on_disk": 700123456789,
+  "pruned": false,
+  "warnings": []
+}

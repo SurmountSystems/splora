@@ -341,21 +341,34 @@ slice is not Open.
 
 The indexer was not rewritten. `mempool/mempool` was not vendored.
 
-Bitcoin Core 31.1 is fetched from the bitcoincore.org tarball. This git
-tree does not vendor that C. Do not copy C into git. CMake follows
-nixpkgs bitcoin 31 flags plus Gentoo `WITH_SYSTEM_LIBSECP256K1`. Unused
-Core 31.1 names `WITH_SYSTEM_SECP256K1` and `WITH_SYSTEM_LEVELDB` remain
-unused in upstream CMake; this package no longer passes them.
-`nix/bitcoind.nix` applies
-`nix/patches/bitcoin-31.1-with-system-libsecp256k1.patch`, passes
-`(lib.cmakeBool "WITH_SYSTEM_LIBSECP256K1" true)`, and keeps
-`secp256k1` in `buildInputs`. `leveldb` is not in `buildInputs`. There
-is no honest CMake switch for system leveldb on v31.1; Core 31.1 still
-compiles the in-tarball leveldb subtree via `cmake/leveldb.cmake` into
-static `libleveldb.a`. Do not invent a CMake switch for `pkgs.leveldb`.
-Wallet is off, so no BDB.
+The living appliance Bitcoin Core pin is **32.2**. Tag `v32.2` is
+commit `361336edc54e2215eb48f2f0bbd8974327817145`. The bitcoincore.org
+tarball SHA-256 is
+`690b67bddadc5e86f12b375b23524f55d33608d39278d0d0e5391af59d19bc6b`. The
+Nix SRI is `sha256-aQtnvdrcXobxKzdbI1JPVdM2CNOSeNDQ5Tka9Z0ZvGs=`.
+CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left
+31.1. splora#2 retargeted 32.1 to 32.2. The 32.1 pin never shipped.
+Local units keep `-txindex=1` (`nix/module.nix` line 427). This tree
+does not pass `assumevalid`. Core 32 changes the txindex database
+version. An existing `-txindex=1` datadir upgraded to Core 32 cannot
+simply roll back to Core 31 without reindexing txindex. This git tree
+does not vendor Bitcoin Core C. Do not copy C into git. Wallet is off,
+so no BDB.
 
-Bitcoin Core 31.1 `packages.x86_64-linux.bitcoind` on surmount-1
+In 2026-09 this tree packaged Core 31.1 from the bitcoincore.org
+tarball. CMake followed nixpkgs bitcoin 31 flags plus Gentoo
+`WITH_SYSTEM_LIBSECP256K1`. Unused Core 31.1 names
+`WITH_SYSTEM_SECP256K1` and `WITH_SYSTEM_LEVELDB` remained unused in
+upstream CMake; that 31.1 package no longer passed them.
+`nix/bitcoind.nix` applied
+`nix/patches/bitcoin-31.1-with-system-libsecp256k1.patch`, passed
+`(lib.cmakeBool "WITH_SYSTEM_LIBSECP256K1" true)`, and kept
+`secp256k1` in `buildInputs`. `leveldb` was not in `buildInputs`. There
+was no honest CMake switch for system leveldb on v31.1; Core 31.1
+compiled the in-tarball leveldb subtree via `cmake/leveldb.cmake` into
+static `libleveldb.a`. Do not invent a CMake switch for `pkgs.leveldb`.
+
+That 2026-09 Core 31.1 `packages.x86_64-linux.bitcoind` on surmount-1
 produced `/nix/store/qwbm7zcnddd9kk7hlnqrjaqz0zknqda0-bitcoind-31.1`.
 `readelf -d` on
 `/nix/store/qwbm7zcnddd9kk7hlnqrjaqz0zknqda0-bitcoind-31.1/bin/bitcoind`
@@ -367,7 +380,7 @@ shows:
 
 That is shared nixpkgs secp256k1 0.8.0, not an in-tarball secp
 compile-in. Drv eval alone is no longer the last word for Core secp.
-There is no `NEEDED` libleveldb.
+That 31.1 ELF has no `NEEDED` libleveldb.
 
 ## Shared path crate called from both apps in tests
 
@@ -529,11 +542,12 @@ recipe is not Open.
 evaluated `packages.x86_64-linux.elementsd` to `elementsd-23.3.3.drv`.
 That eval is not ELF proof of system secp256k1.
 
-Leveldb on Core 31.1 is still the in-tarball subtree compiled into
-static `libleveldb.a`. `readelf -d` on the named Core 31.1 `bitcoind`
-has no `NEEDED` for libleveldb. There is no honest CMake switch for
-`pkgs.leveldb` on Core 31.1. Do not invent one. Core shared secp is
-already proven: `NEEDED libsecp256k1.so.7` on
+On the 2026-09 Core 31.1 store path, leveldb was the in-tarball subtree
+compiled into static `libleveldb.a`. `readelf -d` on that named Core
+31.1 `bitcoind` has no `NEEDED` for libleveldb. There was no honest
+CMake switch for `pkgs.leveldb` on Core 31.1. Do not invent one. Core
+shared secp on that 31.1 ELF is already proven: `NEEDED
+libsecp256k1.so.7` on
 `/nix/store/qwbm7zcnddd9kk7hlnqrjaqz0zknqda0-bitcoind-31.1/bin/bitcoind`.
 Elements 23.3.3 is autotools and still vendors secp256k1 and leveldb.
 System linking of secp256k1 on Elements remains unproven. That
@@ -568,10 +582,11 @@ that unwrapped challenge, `-addnode=45.79.52.207:38333`, and
 `-dnsseed=0`. It does not pass `-signetblocktime`. Named flake assert
 `mutinynetStockCoreArgv` inside `nixosTenUnits` forbids
 `-signetblocktime` on mutinynet and on the other daemons. Mutinynet's
-30-second interval is a miner/network property. Stock Core 31.1 has no
-`-signetblocktime`. This package does not produce a 30-second-block
-outcome via argv. Do not wrap the challenge on stock Core: wrapping
-would change P2P magic. Wallet stays off.
+30-second interval is a miner/network property. Stock Core 32.2 has no
+`-signetblocktime`. The 2026-09 Core 31.1 package also lacked that
+flag. This package does not produce a 30-second-block outcome via argv.
+Do not wrap the challenge on stock Core: wrapping would change P2P
+magic. Wallet stays off.
 
 ## Highest value next
 
@@ -631,13 +646,13 @@ miss is closed by the rest.rs fix. It is not Open. 2026-09-09
 `just check-remote` already observed `NEEDED librocksdb` and built
 `packages.splora-http` on rustc **1.98.1**. Those are not leftover.
 
-Core 31.1 already has ELF `NEEDED libsecp256k1.so.7` on
+The 2026-09 Core 31.1 ELF already had `NEEDED libsecp256k1.so.7` on
 `/nix/store/qwbm7zcnddd9kk7hlnqrjaqz0zknqda0-bitcoind-31.1/bin/bitcoind`.
-That is not the next proof. Leveldb stays in-tarball static
-`libleveldb.a`. There is no honest CMake switch for system leveldb.
-Do not invent one. Do not copy C into git. Elements 23.3.3 still
-vendors secp256k1 and leveldb. System linking on Elements remains
-unproven.
+That is not the next proof. On that 31.1 package, leveldb stayed
+in-tarball static `libleveldb.a`. There was no honest CMake switch for
+system leveldb. Do not invent one. Do not copy C into git. Elements
+23.3.3 still vendors secp256k1 and leveldb. System linking on Elements
+remains unproven.
 
 Do not re-open clap 4, wallet-on, MWCK, nginx, or RocksDB LRU-share.
 Sharing one RocksDB LRU across indexer processes is not Open. Do not

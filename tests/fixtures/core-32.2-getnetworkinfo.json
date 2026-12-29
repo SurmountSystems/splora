@@ -1,0 +1,31 @@
+{
+  "version": 320200,
+  "subversion": "/Satoshi:32.2.0/",
+  "protocolversion": 70016,
+  "localservices": "0000000000000c09",
+  "localservicesnames": ["NETWORK", "WITNESS", "NETWORK_LIMITED", "P2P_V2"],
+  "localrelay": true,
+  "timeoffset": 0,
+  "tx_send_rate": 0,
+  "inv_buckets": {
+    "inbound": { "backlog": 0, "count_tok": 0, "size_tok": 0 },
+    "outbound": { "backlog": 0, "count_tok": 0, "size_tok": 0 }
+  },
+  "connections": 10,
+  "connections_in": 2,
+  "connections_out": 8,
+  "networkactive": true,
+  "networks": [
+    {
+      "name": "ipv4",
+      "limited": false,
+      "reachable": true,
+      "proxy": "",
+      "proxy_randomize_credentials": false
+    }
+  ],
+  "relayfee": 0.00001000,
+  "incrementalfee": 0.00001000,
+  "localaddresses": [],
+  "warnings": []
+}

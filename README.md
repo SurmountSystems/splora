@@ -4,7 +4,7 @@ Splora is a Bitcoin and Elements chain index with a REST API, a WebSocket, and E
 
 ## Appliance
 
-Splora is the appliance. Bitcoin Core and Elements live in this project (`nix/bitcoind.nix`, `nix/elementsd.nix`) and start as systemd units next to the indexers. The host this is sized for has 256 GiB of RAM and about 8 TB of NVMe SAN. LSM indexes sit on NVMe. The RocksDB block cache is RAM. Wallet is off on every local daemon (`-disablewallet`). There is no BDB.
+Splora is the appliance. Bitcoin Core **32.2** and Elements 23.3.3 live in this project (`nix/bitcoind.nix`, `nix/elementsd.nix`) and start as systemd units next to the indexers. Tag `v32.2` is commit `361336edc54e2215eb48f2f0bbd8974327817145`. The bitcoincore.org tarball SHA-256 is `690b67bddadc5e86f12b375b23524f55d33608d39278d0d0e5391af59d19bc6b`. The Nix SRI is `sha256-aQtnvdrcXobxKzdbI1JPVdM2CNOSeNDQ5Tka9Z0ZvGs=`. CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left 31.1. The host this is sized for has 256 GiB of RAM and about 8 TB of NVMe SAN. LSM indexes sit on NVMe. The RocksDB block cache is RAM. Wallet is off on every local daemon (`-disablewallet`). There is no BDB. This tree does not pass `assumevalid`.
 
 Public `/signet` is HTTP 307 to `/mutinynet`. Mutinynet is the signet this appliance indexes (`--network signet --magic a5df2dcb`). Default Bitcoin signet magic is `0x0A03CF40`. That redirect is implemented on `splora-http` in this tree. It does not open a backend socket.
 
@@ -21,7 +21,7 @@ Run one process per network. Do not share one RocksDB across chains.
 | mainnet | `mainnet` | Bitcoin. Appliance `--daemon-dir` is `/var/lib/bitcoind/mainnet`. |
 | testnet3 | `testnet` | Bitcoin testnet3. Cookie is `/var/lib/bitcoind/testnet3/.cookie`. |
 | testnet4 | `testnet4` | Bitcoin testnet4. |
-| mutinynet | `signet` | Uses the bitcoind **signet** chain with the published mutinynet challenge, addnode, and `-dnsseed=0`. Mutinynet's 30-second interval is a miner/network property; stock Core 31.1 has no `-signetblocktime`. Pass `--magic a5df2dcb`. Default Bitcoin signet magic is `0x0A03CF40`. |
+| mutinynet | `signet` | Uses the bitcoind **signet** chain with the published mutinynet challenge, addnode, and `-dnsseed=0`. Mutinynet's 30-second interval is a miner/network property; stock Core 32.2 has no `-signetblocktime`. Pass `--magic a5df2dcb`. Default Bitcoin signet magic is `0x0A03CF40`. |
 | liquid | `liquid` | Build with `--features liquid` (`splora-liquid`). Set `--asset-db-path`. Datadir `/var/lib/elementsd/liquid`. |
 
 The NixOS module is `services.splora` in [`nix/module.nix`](nix/module.nix). CLI defaults and production module argv are allowed to differ. The binary does not secretly use NixOS numbers. Production gets those numbers because the unit passes them.
@@ -89,7 +89,7 @@ The flake should export:
 nixosModules.splora = import ./nix/module.nix;
 ```
 
-Apply `overlays.default` so `pkgs.bitcoind` and `pkgs.elementsd` are this project's Core 31.1 and Elements 23.3.3, or set `services.splora.bitcoindPackage` and `services.splora.elementsdPackage` from `packages.bitcoind` / `packages.elementsd`.
+Apply `overlays.default` so `pkgs.bitcoind` and `pkgs.elementsd` are this project's Core 32.2 and Elements 23.3.3, or set `services.splora.bitcoindPackage` and `services.splora.elementsdPackage` from `packages.bitcoind` / `packages.elementsd`.
 
 Example (unix sockets; local appliance datadirs; five networks on by default):
 
@@ -132,7 +132,7 @@ Example (one instance, remote bitcoind JSON-RPC, no local datadir, no local daem
 
 That unit passes `--jsonrpc-import`, `--daemon-rpc-addr`, and `--cookie-file`. It does not pass `--daemon-dir`. It does not start `bitcoind-mainnet`. Cookie bytes never appear in the module. Optional instance `memoryMax` sets systemd `MemoryMax`; leave it unset unless you want a cap.
 
-Local daemon argv includes `-disablewallet`, `-txindex=1`, `-server=1`, `-rpcallowip=127.0.0.1`, `-rpcbind=127.0.0.1`, and `-rpccookiefile` under the named datadir. P2P stays on. Cookie files are group-readable by `splora` (bitcoind `-rpccookieperms=group` plus supplementary groups `bitcoind` and `elementsd`).
+Local daemon argv includes `-disablewallet`, `-txindex=1` (`nix/module.nix` line 427), `-server=1`, `-rpcallowip=127.0.0.1`, `-rpcbind=127.0.0.1`, and `-rpccookiefile` under the named datadir. P2P stays on. This tree does not pass `assumevalid`. Cookie files are group-readable by `splora` (bitcoind `-rpccookieperms=group` plus supplementary groups `bitcoind` and `elementsd`).
 
 Activation creates an empty allowlist and an empty queue if they are missing. Inspect `/var/lib/splora/allow-npubs` and `/var/lib/splora/queue/import-queue` on the host. The queue unit can write only the queue directory, not the allowlist parent.
 

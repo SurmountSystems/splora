@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Unlicense
 #
-# Bitcoin Core 31.1 bitcoind for the splora appliance.
+# Bitcoin Core 32.2 bitcoind for the splora appliance.
 # Source is the bitcoincore.org tarball. This tree does not vendor C.
 #
-# CMake flags follow nixpkgs bitcoin 31 (BUILD_GUI, ENABLE_WALLET,
+# CMake flags follow nixpkgs bitcoin (BUILD_GUI, ENABLE_WALLET,
 # BUILD_BENCH, WITH_ZMQ, BUILD_TESTS, BUILD_FUZZ_BINARY, BUILD_GUI_TESTS,
-# WITH_BDB). Core 31.1 CMake has no WITH_SYSTEM_SECP256K1 and no
+# WITH_BDB). Core 32.2 CMake has no WITH_SYSTEM_SECP256K1 and no
 # WITH_SYSTEM_LEVELDB (unused cache variables). Gentoo's option is
 # WITH_SYSTEM_LIBSECP256K1 (net-p2p/bitcoin-core
-# 29.0-cmake-syslibs.patch). The patch in
-# nix/patches/bitcoin-31.1-with-system-libsecp256k1.patch teaches that
+# 32.0-cmake-syslibs.patch). The patch in
+# nix/patches/bitcoin-32.2-with-system-libsecp256k1.patch teaches that
 # option. pkgs.secp256k1 stays in buildInputs. There is no honest
 # system-leveldb switch; cmake/leveldb.cmake still vendors the tarball
 # subtree. Wallet is off, so no BDB/SQLite.
@@ -31,11 +31,11 @@
 
 stdenv.mkDerivation (finalAttrs: {
   pname = "bitcoind";
-  version = "31.1";
+  version = "32.2";
 
   src = fetchurl {
     url = "https://bitcoincore.org/bin/bitcoin-core-${finalAttrs.version}/bitcoin-${finalAttrs.version}.tar.gz";
-    sha256 = "50411d5b43c7e4c90099394759eb6c2add6e7c2dbe728840893d638b6fc6afc9";
+    sha256 = "690b67bddadc5e86f12b375b23524f55d33608d39278d0d0e5391af59d19bc6b";
   };
 
   nativeBuildInputs = [
@@ -54,7 +54,7 @@ stdenv.mkDerivation (finalAttrs: {
     secp256k1
   ];
 
-  patches = [ ./patches/bitcoin-31.1-with-system-libsecp256k1.patch ];
+  patches = [ ./patches/bitcoin-32.2-with-system-libsecp256k1.patch ];
 
   cmakeFlags = [
     (lib.cmakeBool "BUILD_GUI" false)
@@ -72,7 +72,7 @@ stdenv.mkDerivation (finalAttrs: {
   doCheck = false;
 
   meta = {
-    description = "Bitcoin Core 31.1 daemon (wallet off, no GUI) for the splora appliance";
+    description = "Bitcoin Core 32.2 daemon (wallet off, no GUI) for the splora appliance";
     homepage = "https://bitcoincore.org/";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;

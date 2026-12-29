@@ -105,7 +105,7 @@ let
   # Indexer magic stays a5df2dcb. Do not wrap the challenge: stock Core
   # treats the hex as the script, so wrapping would change P2P magic away
   # from a5df2dcb. Mutinynet's 30-second interval is a miner/network
-  # property. Stock Core 31.1 has no -signetblocktime (unregistered: the
+  # property. Stock Core 32.2 has no -signetblocktime (unregistered: the
   # unit would refuse start). A follower only needs the unwrapped
   # challenge, addnode, and dnsseed=0.
   mutinynetSignetChallenge = "512102f7561d208dd9ae99bf497273e16f389bdbd6c4742ddb8e6b216e64fa2928ad8f51ae";
@@ -527,7 +527,7 @@ in
       description = ''
         One bitcoind derivation for mainnet, testnet3, testnet4, and
         mutinynet units. Prefer this flake overlay so pkgs.bitcoind is
-        Bitcoin Core 31.1 from nix/bitcoind.nix.
+        Bitcoin Core 32.2 from nix/bitcoind.nix.
       '';
     };
 

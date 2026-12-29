@@ -99,6 +99,13 @@ fn classify_daemon_http_status(
     }
 }
 
+/// First HTTP status line from bitcoind. EOF is a transport drop (Core 32
+/// `-rpcallowip` rejects by closing the socket, not HTTP 403).
+fn recv_status_line(line: Option<std::io::Result<String>>) -> Result<String> {
+    line.chain_err(|| ErrorKind::Connection("disconnected from daemon while receiving".to_owned()))?
+        .chain_err(|| ErrorKind::Connection("failed to read status".to_owned()))
+}
+
 fn parse_jsonrpc_reply(mut reply: Value, method: &str, expected_id: u64) -> Result<Value> {
     if let Some(reply_obj) = reply.as_object_mut() {
         if let Some(err) = reply_obj.get("error")
@@ -231,6 +238,51 @@ impl SubmitPackageResult {
     }
 }
 
+fn parse_blockchain_info(info: Value) -> Result<BlockchainInfo> {
+    from_value(info).chain_err(|| "invalid blockchain info")
+}
+
+fn parse_mempool_info(info: Value) -> Result<MempoolInfo> {
+    from_value(info).chain_err(|| "invalid mempool info")
+}
+
+fn parse_network_info(info: Value) -> Result<NetworkInfo> {
+    from_value(info).chain_err(|| "invalid network info")
+}
+
+fn parse_submitpackage_result(result: Value) -> Result<SubmitPackageResult> {
+    from_value(result).chain_err(|| "invalid submitpackage reply")
+}
+
+/// Core 32.2 `estimatesmartfee` feerate is BTC/kvB. Convert to sat/vB.
+/// Used by named Core 32.2 fixture tests; not called from the live daemon yet.
+#[cfg(test)]
+#[allow(clippy::float_cmp)]
+fn estimatesmartfee_sat_per_vbyte(reply: &Value) -> Result<f64> {
+    if !reply["errors"].is_null() {
+        bail!("failed estimating fee: {:?}", reply["errors"]);
+    }
+    let feerate = reply["feerate"]
+        .as_f64()
+        .chain_err(|| format!("invalid estimatesmartfee response: {:?}", reply))?;
+    if feerate == -1f64 {
+        bail!("not enough data to estimate fee");
+    }
+    Ok(feerate * 100_000f64)
+}
+
+/// Map a daemon transport drop (EOF from `-rpcallowip`) to HTTP 504 for
+/// client-proxied RPCs. Occupancy (503) and JSON-RPC errors stay as-is.
+fn map_proxied_rpc_error(method: &str, err: Error) -> Error {
+    if let ErrorKind::Connection(msg) = err.kind() {
+        let msg = format!("{} failed: {}", method, msg);
+        warn!("client daemon RPC failed: {}", err);
+        ErrorKind::DaemonUnavailable(msg).into()
+    } else {
+        err
+    }
+}
+
 pub trait CookieGetter: Send + Sync {
     fn get(&self) -> Result<Vec<u8>>;
 }
@@ -298,12 +350,7 @@ impl Connection {
         let mut in_header = true;
         let mut contents: Option<String> = None;
         let iter = self.rx.by_ref();
-        let status = iter
-            .next()
-            .chain_err(|| {
-                ErrorKind::Connection("disconnected from daemon while receiving".to_owned())
-            })?
-            .chain_err(|| ErrorKind::Connection("failed to read status".to_owned()))?;
+        let status = recv_status_line(iter.next())?;
         let mut headers = HashMap::new();
         for line in iter {
             let line = line.chain_err(|| ErrorKind::Connection("failed to read".to_owned()))?;
@@ -579,15 +626,7 @@ impl Daemon {
                 assert_eq!(values.len(), 1);
                 Ok(values.remove(0))
             }
-            Err(err) => {
-                if let ErrorKind::Connection(msg) = err.kind() {
-                    let msg = format!("{} failed: {}", method, msg);
-                    warn!("client daemon RPC failed: {}", err);
-                    Err(ErrorKind::DaemonUnavailable(msg).into())
-                } else {
-                    Err(err)
-                }
-            }
+            Err(err) => Err(map_proxied_rpc_error(method, err)),
         }
     }
 
@@ -598,18 +637,15 @@ impl Daemon {
     // bitcoind JSONRPC API:
 
     pub fn getblockchaininfo(&self) -> Result<BlockchainInfo> {
-        let info: Value = self.request("getblockchaininfo", json!([]))?;
-        from_value(info).chain_err(|| "invalid blockchain info")
+        parse_blockchain_info(self.request("getblockchaininfo", json!([]))?)
     }
 
     fn getmempoolinfo(&self) -> Result<MempoolInfo> {
-        let info: Value = self.request("getmempoolinfo", json!([]))?;
-        from_value(info).chain_err(|| "invalid mempool info")
+        parse_mempool_info(self.request("getmempoolinfo", json!([]))?)
     }
 
     fn getnetworkinfo(&self) -> Result<NetworkInfo> {
-        let info: Value = self.request("getnetworkinfo", json!([]))?;
-        from_value(info).chain_err(|| "invalid network info")
+        parse_network_info(self.request("getnetworkinfo", json!([]))?)
     }
 
     pub fn getbestblockhash(&self) -> Result<BlockHash> {
@@ -757,8 +793,7 @@ impl Daemon {
             (None, None) => json!([txhex]),
         };
         let result = self.request_proxied("submitpackage", params)?;
-        serde_json::from_value::<SubmitPackageResult>(result)
-            .chain_err(|| "invalid submitpackage reply")
+        parse_submitpackage_result(result)
     }
 
     // Get estimated feerates for the provided confirmation targets using a batch RPC request
@@ -918,3 +953,7 @@ mod tests {
         assert_ne!(arr[1], Value::String("0".to_string()));
     }
 }
+
+#[cfg(test)]
+#[path = "core_32_2_rpc.rs"]
+mod core_32_2_rpc;

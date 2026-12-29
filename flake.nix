@@ -100,15 +100,17 @@
           useSystemRocksdb = true;
 
           # Keep flake.nix, rust-toolchain.toml, justfile, SECURITY.md,
-          # nextest.toml, and nix/module.nix so src/config.rs tests can
-          # include_str those files. Do not require the deleted
-          # rust-toolchain basename. filterCargoSources also drops
-          # SECURITY.md (not .rs/.toml); tests/security_policy.rs
-          # path-exists it at the repo root, so keep that basename.
-          # Keep .config/nextest.toml (basename nextest.toml) so cargo-nextest
-          # retries stay in crane src. Keep frontend json/txt/hex fixtures
-          # used by include_str. Native .cargo/audit.toml is a .toml and
-          # stays.
+          # nextest.toml, nix/module.nix, and nix/bitcoind.nix so
+          # src/config.rs tests can include_str those files. Do not
+          # require the deleted rust-toolchain basename.
+          # filterCargoSources also drops SECURITY.md (not .rs/.toml);
+          # tests/security_policy.rs path-exists it at the repo root, so
+          # keep that basename. Keep .config/nextest.toml (basename
+          # nextest.toml) so cargo-nextest retries stay in crane src.
+          # Keep frontend json/txt/hex fixtures used by include_str.
+          # Keep repo-root tests/fixtures/*.json so Core 32.2 RPC tests can
+          # include_str those files. filterCargoSources drops .json.
+          # Native .cargo/audit.toml is a .toml and stays.
           # Compose filterCargoSources from the unfiltered tree so those
           # packaging files and test fixtures stay in src.
           src = lib.cleanSourceWith {
@@ -126,7 +128,8 @@
                   || base == "SECURITY.md"
                   || base == "nextest.toml"
                   || (parent == ".config" && base == "nextest.toml")
-                  || (parent == "nix" && base == "module.nix");
+                  || (parent == "nix" && base == "module.nix")
+                  || (parent == "nix" && base == "bitcoind.nix");
                 isTestData =
                   (
                     (
@@ -135,7 +138,10 @@
                       || lib.hasSuffix ".hex" base
                     )
                     && (
-                      lib.hasInfix "/frontend/" p || lib.hasInfix "/cypress/fixtures/" p
+                      lib.hasInfix "/frontend/" p
+                      || lib.hasInfix "/cypress/fixtures/" p
+                      || lib.hasInfix "/tests/fixtures/" p
+                      || parent == "fixtures"
                     )
                   )
                   || (
@@ -673,9 +679,9 @@
             && lib.elem "bitcoind-testnet4.service" eval.config.systemd.services.splora-testnet4.after
             && lib.elem "bitcoind-mutinynet.service" eval.config.systemd.services.splora-mutinynet.after
             && lib.elem "elementsd-liquid.service" eval.config.systemd.services.splora-liquid.after;
-          # Mutinynet follower argv on stock Core 31.1: published unwrapped
+          # Mutinynet follower argv on stock Core 32.2: published unwrapped
           # challenge, addnode, dnsseed=0, wallet off. Mutinynet's 30-second
-          # interval is a miner/network property; stock 31.1 has no
+          # interval is a miner/network property; stock 32.2 has no
           # -signetblocktime (unregistered: the unit would refuse start).
           mutinynetExec = exec "bitcoind-mutinynet";
           mutinynetStockCoreArgv =

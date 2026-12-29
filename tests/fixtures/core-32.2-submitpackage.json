@@ -1,0 +1,19 @@
+{
+  "package_msg": "success",
+  "tx-results": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+      "txid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "vsize": 141,
+      "vsize_adjusted": 141,
+      "vsize_bip141": 141,
+      "fees": {
+        "base": 0.00000141,
+        "effective-feerate": 0.00001000,
+        "effective-includes": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      }
+    }
+  },
+  "replaced-transactions": []
+}
