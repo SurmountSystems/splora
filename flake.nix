@@ -99,20 +99,18 @@
           # librocksdb is still unproven until a builder runs rocksdbMoldLink.
           useSystemRocksdb = true;
 
-          # Laptop `.cargo/config.toml` rewrites crates.io to Menhera.
-          # Crane must not copy it: after vendor, cargo would still query
-          # index.crates.menhera.org. Keep Cargo.lock.
-          # cleanCargoSource omits flake.nix, nix/module.nix, justfile, and
-          # rust-toolchain.toml that src/config.rs tests include_str. Do not
-          # require the deleted rust-toolchain basename. filterCargoSources
-          # also drops SECURITY.md (not .rs/.toml); tests/security_policy.rs
+          # Keep flake.nix, rust-toolchain.toml, justfile, SECURITY.md,
+          # nextest.toml, and nix/module.nix so src/config.rs tests can
+          # include_str those files. Do not require the deleted
+          # rust-toolchain basename. filterCargoSources also drops
+          # SECURITY.md (not .rs/.toml); tests/security_policy.rs
           # path-exists it at the repo root, so keep that basename.
           # Keep .config/nextest.toml (basename nextest.toml) so cargo-nextest
           # retries stay in crane src. Keep frontend json/txt/hex fixtures
           # used by include_str. Native .cargo/audit.toml is a .toml and
-          # stays; Menhera config.toml does not.
+          # stays.
           # Compose filterCargoSources from the unfiltered tree so those
-          # stay in src without pulling the Menhera rewrite.
+          # packaging files and test fixtures stay in src.
           src = lib.cleanSourceWith {
             src = lib.cleanSource ./.;
             filter =
@@ -121,8 +119,6 @@
                 p = toString path;
                 base = baseNameOf p;
                 parent = baseNameOf (dirOf p);
-                isMenheraCargoConfig =
-                  parent == ".cargo" && (base == "config.toml" || base == "config");
                 isIncludeStrPackaging =
                   base == "flake.nix"
                   || base == "rust-toolchain.toml"
@@ -147,12 +143,9 @@
                     && (type == "directory" || lib.hasSuffix ".scss" base)
                   );
               in
-              !isMenheraCargoConfig
-              && (
-                craneLib.filterCargoSources path type
-                || isIncludeStrPackaging
-                || isTestData
-              );
+              craneLib.filterCargoSources path type
+              || isIncludeStrPackaging
+              || isTestData;
             name = "source";
           };
 
@@ -620,17 +613,25 @@
             let
               s = exec name;
             in
-            countNeedle "--allow-npubs-file" s == 1
+            countNeedle "--postgres-url" s == 1
+            && countNeedle "--allow-npubs-file" s == 0
+            && lib.hasInfix "host=/run/postgresql" s
+            && lib.hasInfix "user=splora_meta" s
+            && lib.hasInfix "dbname=surmount" s
+            && !(lib.hasInfix "password=" s)
             && !(lib.hasInfix "queue --bind" s)
           ) indexerNames;
           queueStart = exec "splora-queue";
           # Default unit prefers unix --socket-file. TCP --bind is only
-          # when queueListen is set (queueSocketFile = null).
+          # when queueListen is set (queueSocketFile = null). Default
+          # postgresql passes --postgres-url, not living --queue-file.
           queueOk =
             lib.hasInfix "splora-queue" queueStart
             && lib.hasInfix "--socket-file" queueStart
             && lib.hasInfix "/run/splora/queue.sock" queueStart
-            && lib.hasInfix "--queue-file" queueStart
+            && lib.hasInfix "--postgres-url" queueStart
+            && lib.hasInfix "user=splora_meta" queueStart
+            && !(lib.hasInfix "--queue-file" queueStart)
             && !(lib.hasInfix "--bind" queueStart)
             && !(lib.hasInfix " queue " (" " + queueStart + " "));
           allowParent = lib.any (p: p == "/var/lib/splora") (
@@ -762,5 +763,41 @@
       );
 
       nixosModules.splora = import ./nix/module.nix;
+
+      # Develop shell: the same rust-overlay 1.101.0 as rustToolchain
+      # (clippy and rustfmt on that toolchain). Native inputs match
+      # commonArgs so librocksdb-sys bindgen finds libclang. Do not
+      # call mkPkgs here (that would realize crane cargoArtifacts).
+      # Not a handmade overlay.
+      devShells = forEachSystem (
+        pkgs: {
+          default = pkgs.mkShellNoCC {
+            packages = [
+              (pkgs.rust-bin.stable."1.101.0".default.override {
+                enableLibsecret = false;
+                extensions = [
+                  "clippy"
+                  "rustfmt"
+                ];
+                targets = [ "wasm32-unknown-unknown" ];
+              })
+              pkgs.clang
+              pkgs.cmake
+              pkgs.nasm
+              pkgs.pkg-config
+              pkgs.rocksdb
+              pkgs.snappy
+              pkgs.lz4
+              pkgs.zstd
+              pkgs.bzip2
+              pkgs.liburing
+            ];
+            nativeBuildInputs = [ pkgs.rustPlatform.bindgenHook ];
+            LIBCLANG_PATH = "${pkgs.lib.getLib pkgs.llvmPackages.libclang}/lib";
+            ROCKSDB_LIB_DIR = "${pkgs.rocksdb}/lib";
+            ROCKSDB_INCLUDE_DIR = "${pkgs.rocksdb}/include";
+          };
+        }
+      );
     };
 }

@@ -90,6 +90,13 @@ toolchain-1-101-0:
         fi
     fi
 
+# Laptop cargo list. Matches flake checks that check-remote copies:
+# fmt, clippy --all-features --all-targets, nextest --all-features,
+# frontendShared / frontendWeb / frontendNative / frontendSploraApi
+# (fmt --all -- --check, clippy --all-targets -- -D warnings, nextest),
+# and craneToolchainVersions via toolchain-1-101-0. NixOS evals stay
+# on check-remote. frontendWeb clippy is host --all-targets only; it
+# does not pass --target wasm32-unknown-unknown.
 check-local: toolchain-1-101-0
     cargo fmt --all --check
     cargo fmt --all -- --check
@@ -103,19 +110,24 @@ check-local: toolchain-1-101-0
     cargo clippy -F liquid -- -D warnings
     cargo clippy -F electrum-discovery,liquid -- -D warnings
     cargo clippy --all -- -D warnings
+    cargo clippy --all-features --all-targets -- -D warnings
     cargo test --lib --all-features
     cargo nextest run --all-features
     cargo fmt --all --check --manifest-path frontend/shared/Cargo.toml
-    cargo clippy --manifest-path frontend/shared/Cargo.toml -- -D warnings
+    cargo fmt --all -- --check --manifest-path frontend/shared/Cargo.toml
+    cargo clippy --manifest-path frontend/shared/Cargo.toml --all-targets -- -D warnings
     cargo nextest run --manifest-path frontend/shared/Cargo.toml
     cargo fmt --all --check --manifest-path frontend/web/Cargo.toml
-    cargo clippy --manifest-path frontend/web/Cargo.toml -- -D warnings
+    cargo fmt --all -- --check --manifest-path frontend/web/Cargo.toml
+    cargo clippy --manifest-path frontend/web/Cargo.toml --all-targets -- -D warnings
     cargo nextest run --manifest-path frontend/web/Cargo.toml
     cargo fmt --all --check --manifest-path frontend/splora-api/Cargo.toml
-    cargo clippy --manifest-path frontend/splora-api/Cargo.toml -- -D warnings
+    cargo fmt --all -- --check --manifest-path frontend/splora-api/Cargo.toml
+    cargo clippy --manifest-path frontend/splora-api/Cargo.toml --all-targets -- -D warnings
     cargo nextest run --manifest-path frontend/splora-api/Cargo.toml
     cargo fmt --all --check --manifest-path frontend/native/Cargo.toml
-    cargo clippy --manifest-path frontend/native/Cargo.toml -- -D warnings
+    cargo fmt --all -- --check --manifest-path frontend/native/Cargo.toml
+    cargo clippy --manifest-path frontend/native/Cargo.toml --all-targets -- -D warnings
     xvfb-run --auto-servernum cargo nextest run --manifest-path frontend/native/Cargo.toml
     # .github/workflows/ci.yml names the bin electrs. Cargo.toml's bin is splora.
     cargo build --release --bin electrs

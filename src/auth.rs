@@ -79,6 +79,26 @@ impl Allowlist {
         })
     }
 
+    /// Snapshot npubs from PostgreSQL. Empty set authorizes nobody.
+    pub fn from_npubs(npubs: &[String]) -> Result<Arc<Self>, AuthError> {
+        let mut keys = HashSet::new();
+        for n in npubs {
+            let trimmed = n.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            keys.insert(parse_pubkey_line(trimmed)?);
+        }
+        Ok(Arc::new(Allowlist {
+            path: PathBuf::new(),
+            keys: RwLock::new(keys),
+        }))
+    }
+
+    pub fn replace_keys(&self, keys: HashSet<[u8; 32]>) {
+        *self.keys.write().expect("allowlist lock") = keys;
+    }
+
     /// Load the allowlist file. Missing path is a hard error. Empty file is an empty set.
     pub fn load(path: &Path) -> Result<Arc<Self>, AuthError> {
         if !path.exists() {

@@ -4,8 +4,8 @@ use splora_frontend_shared::{
     usd_to_btc_and_sats,
 };
 
-fn assert_no_price_route() {
-    assert_eq!(route_availability("/v1/prices"), "not-served");
+fn assert_price_route_served_and_unregistered() {
+    assert_eq!(route_availability("/v1/prices"), "served");
     let routes = path_list();
     assert!(routes.iter().all(|route| route.pattern != "/v1/prices"));
 }
@@ -19,7 +19,7 @@ fn calculator_heading_and_fiat_btc_sats_inputs() {
     assert_eq!(form.sats, "100000000");
     assert_eq!(form.fiat, FIXTURE_USD_PER_BTC.to_string());
     assert!(!form.waiting_for_price);
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn symbol_includes_fixture_usd_rate() {
     let symbol = form.symbol.replace(',', "");
     assert!(symbol.contains(&FIXTURE_USD_PER_BTC.to_string()));
     assert_eq!(form.symbol, btc_fiat_usd("1"));
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn three_copy_controls_for_the_inputs() {
     let form = loaded_calculator(FiatCode::Usd);
     assert_eq!(form.copy_buttons.len(), 3);
     assert!(form.copy_buttons.iter().all(|label| !label.is_empty()));
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn fiat_price_label_and_bitcoin_visual() {
     assert_eq!(form.price_updated_label, "Fiat price last updated");
     assert!(form.bitcoin_visual.contains('\u{20BF}'));
     assert_eq!(form.fiat_text, btc_fiat_usd("1"));
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn btc_and_sats_input_labels() {
     assert_eq!(form.label_btc, "BTC");
     assert_eq!(form.label_sats, "sats");
     assert!(form.inputs_present());
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -65,14 +65,14 @@ fn entering_one_hundred_usd_updates_btc_and_sats() {
     assert_eq!(form.fiat, "100");
     assert_eq!(form.sats, "81001");
     assert_eq!(form.btc, "0.00081001");
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
 fn three_copy_buttons_are_present() {
     let form = loaded_calculator(FiatCode::Usd);
     assert_eq!(form.copy_buttons, ["fiat", "btc", "sats"]);
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn btc_input_stays_usable_on_desktop() {
     assert!(form.btc.contains('1'));
     assert_eq!(form.sats, "100000000");
     assert!(form.inputs_present());
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn fiat_btc_and_sats_inputs_stay_present_on_mobile() {
     assert!(!form.fiat.is_empty());
     assert!(!form.btc.is_empty());
     assert!(!form.sats.is_empty());
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn fixture_rate_shows_the_form_without_a_price_route() {
     assert!(!form.waiting_for_price);
     assert_ne!(form.heading, "Waiting for price feed...");
     assert!(!form.btc.is_empty());
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -111,7 +111,7 @@ fn symbol_includes_fixture_jpy_rate() {
     assert_eq!(form.fiat_text, btc_fiat_jpy("1"));
     assert_eq!(form.fiat, FIXTURE_JPY_PER_BTC.to_string());
     assert_eq!(form.sats, "100000000");
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }
 
 #[test]
@@ -123,5 +123,5 @@ fn entering_one_million_jpy_updates_btc_and_sats() {
     let form = enter_fiat(&loaded_calculator(FiatCode::Jpy), "1000000").expect("yen");
     assert_eq!(form.sats, "9043425");
     assert_eq!(form.btc, "0.09043425");
-    assert_no_price_route();
+    assert_price_route_served_and_unregistered();
 }

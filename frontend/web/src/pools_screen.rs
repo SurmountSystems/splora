@@ -10,5 +10,6 @@ pub fn pools_screen_markup() -> String {
     if !view.pools_screen_active {
         return "not-served".to_string();
     }
-    r#"<button id="btn-pools" type="button"></button><section>pools screen</section>"#.to_string()
+    r#"<button id="btn-pools" type="button" href="/mining"></button><section>pools screen</section>"#
+        .to_string()
 }

@@ -1,0 +1,26 @@
+{
+  "channel_id": "761234567890123456",
+  "chan_point": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0",
+  "last_update": 1700000200,
+  "node1_pub": "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "node2_pub": "03bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "capacity": "1000000",
+  "node1_policy": {
+    "time_lock_delta": 40,
+    "min_htlc": "1000",
+    "fee_base_msat": "1000",
+    "fee_rate_milli_msat": "1",
+    "disabled": false,
+    "max_htlc_msat": "990000000",
+    "last_update": 1700000200
+  },
+  "node2_policy": {
+    "time_lock_delta": 80,
+    "min_htlc": "1000",
+    "fee_base_msat": "0",
+    "fee_rate_milli_msat": "250",
+    "disabled": false,
+    "max_htlc_msat": "990000000",
+    "last_update": 1700000200
+  }
+}

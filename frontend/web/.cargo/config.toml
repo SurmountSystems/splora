@@ -1,6 +1,5 @@
 # Wasm clippy needs the getrandom 0.4 wasm_js backend cfg.
 # See https://docs.rs/getrandom/0.4.4/#webassembly-support (accessed: 2026-12-27).
-# Menhera replace-with stays in the repo-root .cargo/config.toml so extra-disk
-# can keep this rustflags file and still use crates.io.
+# This file is wasm32 rustflags only. Fetch uses crates.io plus Cargo.lock.
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]

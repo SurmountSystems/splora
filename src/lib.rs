@@ -1,4 +1,5 @@
 #![recursion_limit = "1024"]
+#![allow(clippy::uninlined_format_args)]
 
 extern crate rocksdb;
 
@@ -30,6 +31,7 @@ pub mod metadata;
 pub mod metrics;
 pub mod mwck;
 pub mod new_index;
+pub mod postgres_metadata;
 pub mod queue;
 pub mod rest;
 pub mod signal;

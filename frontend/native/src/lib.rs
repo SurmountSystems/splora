@@ -30,6 +30,8 @@ pub mod graphs_screen;
 mod invalid_blinding_hex;
 pub mod keystore;
 mod language_cookie;
+pub mod lightning_channel_box;
+pub mod lightning_channel_close_box;
 pub mod limits_btc_to_8_decimals;
 pub mod load_first_mempool_block_after_skeleton_loads;
 pub mod loads_first_blockchain_block_visible_and_keypress_arrow_left;
@@ -70,6 +72,7 @@ pub mod popup;
 mod pqb;
 mod rbf_mobile_details;
 mod rbf_mobile_tracker;
+pub mod rbf_page;
 mod regular_tx_unblinding;
 pub mod screens;
 mod show_empty_unblinded_tx;
@@ -112,8 +115,12 @@ pub use api_screen::paint_loads_the_api_screen;
 pub use asset_page_path::paint_asset_page_path;
 pub use block_prev_next_links::paint_block_prev_next_links;
 pub use broadcast_route_request::paint_broadcast_route_request;
-pub use calculator_is_usable_on_desktop::paint_calculator_is_usable_on_desktop;
-pub use calculator_is_usable_on_mobile::paint_calculator_is_usable_on_mobile;
+pub use calculator_is_usable_on_desktop::{
+    CalculatorIsUsableOnDesktopPaint, paint_calculator_is_usable_on_desktop,
+};
+pub use calculator_is_usable_on_mobile::{
+    CalculatorIsUsableOnMobilePaint, paint_calculator_is_usable_on_mobile,
+};
 pub use caps_the_list_when_changing_the_limit_to_10::paint_caps_the_list_when_changing_the_limit_to_10;
 pub use check_buttons_desktop::paint_check_buttons_desktop;
 pub use check_buttons_mobile::paint_check_buttons_mobile;
@@ -121,7 +128,10 @@ pub use check_buttons_tablet::paint_check_buttons_tablet;
 pub use copy_buttons_exist_and_are_visible::paint_copy_buttons_exist_and_are_visible;
 pub use correctly_formats_when_switching_from_jpy_back_to_usd::paint_correctly_formats_when_switching_from_jpy_back_to_usd;
 pub use correctly_formats_when_switching_from_usd_to_jpy::paint_correctly_formats_when_switching_from_usd_to_jpy;
-pub use desktop_tx_rbf::{DesktopTxRbfBounds, LaidOutRect, measure_desktop_transaction_rbf_bounds};
+pub use desktop_tx_rbf::{
+    DesktopTxRbfBounds, DesktopTxRbfPaint, LaidOutRect, measure_desktop_transaction_rbf_bounds,
+    paint_desktop_tx_rbf,
+};
 pub use details_open_after_click::paint_details_open_after_click;
 pub use displays_jpy_fiat_values_without_decimals::paint_displays_jpy_fiat_values_without_decimals;
 pub use displays_jpy_price_without_decimals_after_switching_currency::paint_displays_jpy_price_without_decimals_after_switching_currency;
@@ -137,6 +147,10 @@ pub use graphs_screen::{graphs_screen_lines, paint_loads_the_graphs_screen};
 pub use invalid_blinding_hex::paint_invalid_blinding_data_hex_error;
 pub use keystore::{KeyStoreError, SploraNamedKeyStore, launch_npub};
 pub use language_cookie::paint_language_cookie;
+pub use lightning_channel_box::{LightningChannelBoxPaint, paint_lightning_channel_box};
+pub use lightning_channel_close_box::{
+    LightningChannelCloseBoxPaint, paint_lightning_channel_close_box,
+};
 pub use limits_btc_to_8_decimals::paint_limits_btc_to_8_decimals;
 pub use load_first_mempool_block_after_skeleton_loads::paint_load_first_mempool_block_after_skeleton_loads;
 pub use loads_first_blockchain_block_visible_and_keypress_arrow_left::paint_loads_first_blockchain_block_visible_and_keypress_arrow_left;
@@ -176,8 +190,13 @@ pub use op_return_tooltip::paint_check_op_return_tx_tooltip;
 pub use pause_icon_updates::paint_pauses_updates_when_clicking_the_pause_icon;
 pub use pools_screen::pools_screen_lines;
 pub use popup::{NpubPopupModel, PopupError, PopupWidgetKind};
-pub use rbf_mobile_details::paint_mobile_rbf_replacement_alert;
-pub use rbf_mobile_tracker::paint_mobile_rbf_tracker_alert;
+pub use rbf_mobile_details::{
+    MobileRbfDetailsPaint, paint_mobile_rbf_details, paint_mobile_rbf_replacement_alert,
+};
+pub use rbf_mobile_tracker::{
+    MobileRbfTrackerPaint, paint_mobile_rbf_tracker, paint_mobile_rbf_tracker_alert,
+};
+pub use rbf_page::{RbfPageTreesPaint, paint_rbf_page_initial, paint_rbf_page_trees};
 pub use regular_tx_unblinding::regular_tx_unblinding_text;
 pub use screens::{
     AddressScreen, BlockScreen, BlocksScreen, BroadcastScreen, Dashboard, DocPage, MempoolScreen,
@@ -191,7 +210,9 @@ pub use show_invalid_error_unblinded_tx::paint_show_invalid_error_unblinded_tx;
 pub use show_second_unblinded_vout::paint_show_second_unblinded_vout;
 pub use show_unblinded_tx::show_unblinded_tx_text;
 pub use shows_blocks_pagination_with_5_pages_desktop::paint_shows_blocks_pagination_with_5_pages_desktop;
-pub use shows_calculator_form_after_price_feed_loads::paint_shows_calculator_form_after_price_feed_loads;
+pub use shows_calculator_form_after_price_feed_loads::{
+    ShowsCalculatorFormAfterPriceFeedLoadsPaint, paint_shows_calculator_form_after_price_feed_loads,
+};
 pub use shows_copy_buttons_for_each_input::paint_shows_copy_buttons_for_each_input;
 pub use shows_input_labels_for_currency_btc_and_sats::paint_shows_input_labels_for_currency_btc_and_sats;
 pub use shows_the_difficulty_adjustment_stats::paint_shows_the_difficulty_adjustment_stats;

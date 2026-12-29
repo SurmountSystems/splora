@@ -47,6 +47,8 @@ pub struct Store {
     txstore_db: DB,
     history_db: DB,
     cache_db: DB,
+    /// Sibling RocksDB dir `prices`. Historical prices only; not PostgreSQL.
+    prices_db: DB,
     added_blockhashes: RwLock<HashSet<BlockHash>>,
     indexed_blockhashes: RwLock<HashSet<BlockHash>>,
     indexed_headers: RwLock<HeaderList>,
@@ -63,6 +65,7 @@ impl Store {
         debug!("{} blocks were indexed", indexed_blockhashes.len());
 
         let cache_db = DB::open(&path.join("cache"), config);
+        let prices_db = DB::open(&path.join("prices"), config);
 
         let headers = if let Some(tip_hash) = txstore_db.get(b"t") {
             let tip_hash = deserialize(&tip_hash).expect("invalid chain tip in `t`");
@@ -81,6 +84,7 @@ impl Store {
             txstore_db,
             history_db,
             cache_db,
+            prices_db,
             added_blockhashes: RwLock::new(added_blockhashes),
             indexed_blockhashes: RwLock::new(indexed_blockhashes),
             indexed_headers: RwLock::new(headers),
@@ -97,6 +101,10 @@ impl Store {
 
     pub fn cache_db(&self) -> &DB {
         &self.cache_db
+    }
+
+    pub fn prices_db(&self) -> &DB {
+        &self.prices_db
     }
 
     pub fn done_initial_sync(&self) -> bool {
@@ -204,6 +212,7 @@ impl From<&Config> for IndexerConfig {
 
 pub struct ChainQuery {
     store: Arc<Store>, // TODO: should be used as read-only
+    pub(crate) header_proofs: crate::util::electrum_merkle::HeaderProofCache,
     daemon: Arc<Daemon>,
     light_mode: bool,
     duration: HistogramVec,
@@ -478,6 +487,7 @@ impl ChainQuery {
     pub fn new(store: Arc<Store>, daemon: Arc<Daemon>, config: &Config, metrics: &Metrics) -> Self {
         ChainQuery {
             store,
+            header_proofs: Default::default(),
             daemon,
             light_mode: config.light_mode,
             network: config.network_type,
@@ -557,9 +567,7 @@ impl ChainQuery {
             self.store
                 .txstore_db
                 .get(&BlockRow::meta_key(full_hash(hash.as_byte_array())))
-                .map(|val| {
-                    bincode_util::deserialize_little(&val).expect("failed to parse BlockMeta")
-                })
+                .map(|val| BlockMeta::from_txstore_bytes(&val).expect("failed to parse BlockMeta"))
         }
     }
 
@@ -1128,6 +1136,10 @@ impl ChainQuery {
             .unwrap()
             .header_by_blockhash(hash)
             .map(|header| header.height())
+    }
+
+    pub(crate) fn header_snapshot(&self) -> std::sync::RwLockReadGuard<'_, HeaderList> {
+        self.store.indexed_headers.read().unwrap()
     }
 
     pub fn header_by_height(&self, height: usize) -> Option<HeaderEntry> {

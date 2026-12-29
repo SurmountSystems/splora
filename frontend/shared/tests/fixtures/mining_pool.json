@@ -1,0 +1,29 @@
+{
+  "pool": {
+    "id": 1,
+    "unique_id": 90,
+    "name": "Foundry USA",
+    "link": "https://foundrydigital.com/",
+    "regexes": [
+      "Foundry USA Pool"
+    ],
+    "addresses": [
+      "1F2ocymxj"
+    ],
+    "slug": "foundryusa"
+  },
+  "blockCount": {
+    "all": 51234,
+    "24h": 42,
+    "1w": 280
+  },
+  "blockShare": {
+    "all": 0.31,
+    "24h": 0.28,
+    "1w": 0.3
+  },
+  "estimatedHashrate": 1.2e20,
+  "reportedHashrate": null,
+  "avgBlockHealth": 0.99,
+  "totalReward": 62500000000
+}

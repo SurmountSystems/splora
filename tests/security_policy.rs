@@ -13,3 +13,21 @@ fn security_policy_file_exists_at_repo_root() {
         path.display()
     );
 }
+
+#[test]
+fn security_policy_names_rustc_1_101_0_and_fork_md() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(root.join("SECURITY.md")).expect("read SECURITY.md");
+    assert!(
+        text.contains("1.101.0"),
+        "SECURITY.md must name the Surmount rustc 1.101.0 packaging pin"
+    );
+    assert!(
+        text.contains("FORK.md"),
+        "SECURITY.md must point appliance policy at FORK.md"
+    );
+    assert!(
+        text.contains("security@mempool.space"),
+        "SECURITY.md must keep the mempool/electrs upstream reporting address"
+    );
+}

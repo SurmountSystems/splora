@@ -30,8 +30,7 @@ leptos = { version = "=0.8.23", default-features = false, features = ["csr"] }
 leptos_router = { version = "=0.8.17", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-# Extra-disk is crates.io. Caret so 0.2.17 or 0.2.18 can unify with leptos 0.8.23.
-# Menhera 3d still yanks 0.2.11-0.2.18; laptop cargo keeps .cargo/config.toml replace-with.
+# Caret so 0.2.17 or 0.2.18 can unify with leptos 0.8.23. Fetch uses crates.io.
 pin-project-lite = "^0.2.6"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -51,9 +50,14 @@ getrandom = { version = "0.4", default-features = false, features = ["wasm_js"] 
 nostr = { version = "=0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
 
 # Indexer library name is `electrs`. Package name is `splora`.
-# Host-only: wasm clippy --all-targets cannot compile rocksdb/aws-lc.
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-splora = { path = "../.." }
+# Optional host-only [dependencies] (cargo 1.101 forbids optional
+# dev-dependencies). Default nextest/clippy must not compile
+# librocksdb-sys / bindgen. Enable with `--features indexer-host`.
+[features]
+indexer-host = ["dep:splora"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+splora = { path = "../..", optional = true }
 
 # Extra-disk cannot fetch laptop git clones under ~/.cache/splora-patches.
 # This workspace has no crates-io patch table. crates.io tracing, throw_error,

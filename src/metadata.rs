@@ -78,7 +78,7 @@ impl MemoryMetadata {
         let fetched = *self
             .fetched_at
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fetched_at lock poisoned"))?;
+            .map_err(|_| io::Error::other("fetched_at lock poisoned"))?;
         if fetched.elapsed() > FRESHNESS {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
@@ -92,24 +92,20 @@ impl MemoryMetadata {
         let mut fail = self
             .fail_next_commit
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fail_next_commit lock poisoned"))?;
+            .map_err(|_| io::Error::other("fail_next_commit lock poisoned"))?;
         if *fail {
             *fail = false;
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "injected commit failure",
-            ));
+            return Err(io::Error::other("injected commit failure"));
         }
         let mut inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         *inner = next;
         *self
             .fetched_at
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "fetched_at lock poisoned"))? =
-            Instant::now();
+            .map_err(|_| io::Error::other("fetched_at lock poisoned"))? = Instant::now();
         Ok(())
     }
 }
@@ -119,7 +115,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         for npub in parse_npub_lines(allow_npubs_path)? {
             next.allowlist.insert(npub);
@@ -140,7 +136,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         if inner.allowlist.is_empty() {
             return Ok(false);
         }
@@ -152,7 +148,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         let row = next
             .queue
@@ -168,7 +164,7 @@ impl MetadataStore for MemoryMetadata {
         let mut next = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?
+            .map_err(|_| io::Error::other("store lock poisoned"))?
             .clone();
         let id = next.next_queue_id;
         next.next_queue_id += 1;
@@ -188,7 +184,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.queue.len())
     }
 
@@ -197,7 +193,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         let mut v: Vec<String> = inner.allowlist.iter().cloned().collect();
         v.sort();
         Ok(v)
@@ -208,7 +204,7 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.auth_version)
     }
 
@@ -217,70 +213,13 @@ impl MetadataStore for MemoryMetadata {
         let inner = self
             .inner
             .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "store lock poisoned"))?;
+            .map_err(|_| io::Error::other("store lock poisoned"))?;
         Ok(inner.queue.values().any(|r| r.npub == npub))
     }
 }
 
-/// Holds the connection URL and the SQL. Tests use MemoryMetadata so dest
-/// cargo does not need libpq.
-pub struct PostgresMetadata {
-    pub connection_url: String,
-    pub allowed_npubs_sql: String,
-    pub import_queue_sql: String,
-}
-
-impl PostgresMetadata {
-    pub fn new(connection_url: impl Into<String>) -> Self {
-        Self {
-            connection_url: connection_url.into(),
-            allowed_npubs_sql: format!(
-                "CREATE TABLE IF NOT EXISTS {ALLOWED_NPUBS_TABLE} (npub TEXT PRIMARY KEY)"
-            ),
-            import_queue_sql: format!(
-                "CREATE TABLE IF NOT EXISTS {IMPORT_QUEUE_TABLE} (id BIGSERIAL PRIMARY KEY, npub TEXT NOT NULL)"
-            ),
-        }
-    }
-
-    pub fn migrate_sql(&self) -> String {
-        format!("{}; {};", self.allowed_npubs_sql, self.import_queue_sql)
-    }
-
-    pub fn is_authorized_sql(&self) -> String {
-        format!(
-            "SELECT EXISTS (SELECT 1 FROM {ALLOWED_NPUBS_TABLE} WHERE npub = $1) \
-             AND EXISTS (SELECT 1 FROM {ALLOWED_NPUBS_TABLE} LIMIT 1)"
-        )
-    }
-
-    /// Insert allowlist and resolve the queue row in one transaction.
-    pub fn approve_sql(&self, queue_id: u64) -> String {
-        format!(
-            "BEGIN; \
-             INSERT INTO {ALLOWED_NPUBS_TABLE} (npub) \
-             SELECT npub FROM {IMPORT_QUEUE_TABLE} WHERE id = {queue_id}; \
-             DELETE FROM {IMPORT_QUEUE_TABLE} WHERE id = {queue_id}; \
-             COMMIT;"
-        )
-    }
-
-    pub fn enqueue_sql(&self) -> String {
-        format!("INSERT INTO {IMPORT_QUEUE_TABLE} (npub) VALUES ($1) RETURNING id")
-    }
-
-    pub fn queue_len_sql(&self) -> String {
-        format!("SELECT COUNT(*) FROM {IMPORT_QUEUE_TABLE}")
-    }
-
-    pub fn allowlist_snapshot_sql(&self) -> String {
-        format!("SELECT npub FROM {ALLOWED_NPUBS_TABLE} ORDER BY npub")
-    }
-
-    pub fn auth_version_sql(&self) -> String {
-        format!("SELECT COALESCE(MAX(xmin::text::bigint), 0) FROM {ALLOWED_NPUBS_TABLE}")
-    }
-}
+/// Living PostgreSQL store. Executes SQL against schema `splora`.
+pub use crate::postgres_metadata::PostgresMetadata;
 
 fn parse_npub_lines(path: &Path) -> io::Result<Vec<String>> {
     let file = fs::File::open(path)?;

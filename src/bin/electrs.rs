@@ -1,3 +1,5 @@
+#![allow(clippy::uninlined_format_args)]
+
 #[macro_use]
 extern crate log;
 
@@ -5,26 +7,67 @@ extern crate electrs;
 
 use electrs::errors::ChainedError;
 use serde_json::json;
+use std::collections::HashSet;
+use std::path::Path;
 use std::process;
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use electrs::{
-    auth::Allowlist,
+    auth::{Allowlist, parse_pubkey_line},
     config::Config,
     daemon::Daemon,
     electrum::RPC as ElectrumRPC,
     errors::*,
+    metadata::MetadataStore,
     metrics::Metrics,
     mwck::{MwckHub, prefer_full_removed},
     new_index::{ChainQuery, FetchFrom, Indexer, Mempool, Query, Store, precache},
+    postgres_metadata::PostgresMetadata,
     rest,
     signal::Waiter,
 };
 
 #[cfg(feature = "liquid")]
 use electrs::elements::AssetRegistry;
+
+fn spawn_pg_reload(allow: Arc<Allowlist>, store: Arc<PostgresMetadata>) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut ver = store.auth_version().unwrap_or(0);
+        loop {
+            thread::sleep(Duration::from_secs(2));
+            match store.auth_version() {
+                Ok(v) if v != ver => {
+                    ver = v;
+                    if let Ok(npubs) = store.allowlist_snapshot() {
+                        let mut keys = HashSet::new();
+                        let mut ok = true;
+                        for n in &npubs {
+                            let trimmed = n.trim();
+                            if trimmed.is_empty() || trimmed.starts_with('#') {
+                                continue;
+                            }
+                            match parse_pubkey_line(trimmed) {
+                                Ok(pk) => {
+                                    keys.insert(pk);
+                                }
+                                Err(_) => {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if ok {
+                            allow.replace_keys(keys);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    })
+}
 
 fn fetch_from(config: &Config, store: &Store) -> FetchFrom {
     let mut jsonrpc_import = config.jsonrpc_import;
@@ -201,13 +244,43 @@ fn run_server(config: Arc<Config>) -> Result<()> {
         asset_db,
     ));
 
-    let allow = if let Some(path) = config.allow_npubs_file.as_ref() {
+    let pg_store = if let Some(url) = config.postgres_url.as_ref() {
+        let store = Arc::new(
+            PostgresMetadata::connect(url).chain_err(|| "failed to connect postgres metadata")?,
+        );
+        let allow_src = config
+            .migrate_allow_npubs
+            .as_deref()
+            .or(config.allow_npubs_file.as_deref())
+            .unwrap_or_else(|| Path::new(""));
+        let queue_src = config
+            .migrate_queue_file
+            .as_deref()
+            .unwrap_or_else(|| Path::new(""));
+        store
+            .migrate_from_files(allow_src, queue_src)
+            .chain_err(|| "failed to migrate files into postgres")?;
+        Some(store)
+    } else {
+        None
+    };
+
+    let allow = if let Some(store) = pg_store.as_ref() {
+        let npubs = store
+            .allowlist_snapshot()
+            .chain_err(|| "failed to snapshot postgres allowlist")?;
+        Allowlist::from_npubs(&npubs).chain_err(|| "failed to parse postgres allowlist")?
+    } else if let Some(path) = config.allow_npubs_file.as_ref() {
         Allowlist::load(path).chain_err(|| "failed to load --allow-npubs-file")?
     } else {
-        warn!("no --allow-npubs-file: HTTP REST, POST /electrum, and /api/v1/ws authorize nobody");
-        Allowlist::deny_all()
+        return Err(
+            "no --allow-npubs-file and no --postgres-url: refuse start (would authorize nobody)"
+                .into(),
+        );
     };
-    let _allow_watch = if config.allow_npubs_file.is_some() {
+    let _allow_watch = if pg_store.is_some() {
+        None
+    } else if config.allow_npubs_file.is_some() {
         Some(
             Arc::clone(&allow)
                 .watch()
@@ -216,6 +289,9 @@ fn run_server(config: Arc<Config>) -> Result<()> {
     } else {
         None
     };
+    let _pg_poll = pg_store
+        .as_ref()
+        .map(|store| spawn_pg_reload(Arc::clone(&allow), Arc::clone(store)));
     let hub = MwckHub::new(Arc::clone(&query));
 
     // Queue HTTP is a separate binary. Do not put unauthenticated POST on the indexer.

@@ -72,4 +72,54 @@ fn shows_rbf_transactions_properly_desktop() {
         !rects_overlap(&laid.replaced_button, &laid.alert),
         "Confirmations box and RBF alert are overlapping"
     );
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/desktop_tx_rbf.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("headless().run"),
+        "desktop RBF must paint through GPUI: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::mobile_rbf_replacement_alert"),
+        "desktop RBF alert text must come from shared: {path:?}"
+    );
+}
+
+const RBF_01: &str = include_str!("../../shared/tests/fixtures/rbf_01.json");
+
+#[test]
+fn desktop_tx_rbf_paints_recorded_json() {
+    splora_frontend_shared::rbf_desktop();
+    let trees = splora_frontend_shared::parse_rbf(RBF_01).expect("rbf_01");
+    assert!(!trees.is_empty());
+    let painted = splora_native::paint_desktop_tx_rbf(RBF_01);
+    assert_eq!(painted.trees, trees);
+    assert_eq!(painted.replacement_txid, trees[0].tx.txid);
+    assert_eq!(painted.availability, "served");
+    assert!(
+        painted.alert_text.contains(&trees[0].tx.txid),
+        "desktop alert uses the parsed replacement txid: {}",
+        painted.alert_text
+    );
+    assert_eq!(
+        painted.bounds.alert.width, painted.bounds.details.width,
+        "recorded-json desktop paint keeps equal alert and details widths"
+    );
+    assert!(
+        painted.bounds.alert.width > 0.0 && painted.bounds.alert.height > 0.0,
+        "recorded-json desktop paint must lay out the alert"
+    );
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/desktop_tx_rbf.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("splora_frontend_shared::parse_rbf("),
+        "desktop RBF must call shared parse_rbf: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "desktop RBF hot paint must use optimize(speed): {path:?}"
+    );
 }

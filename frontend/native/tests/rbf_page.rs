@@ -8,14 +8,18 @@
 //! length is 1. After `rbf_page/rbf_02.json` the tree length is 2.
 //! The empty state sentence is the text inside `.no-replacements`.
 //! The tree length is the line `tree count N`.
+//! Named paint tests call `parse_rbf` / `parse_rbf_list` / `parse_rbf_latest`
+//! on the recorded shared fixtures.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use splora_api::{Network, api_root};
+use splora_frontend_shared::{parse_rbf, parse_rbf_latest, parse_rbf_list};
 use splora_native::{
     ClientError, ClientRequest, ExplorerClient, ExplorerGet, ExplorerPost, Screen, ScreenHost,
+    paint_rbf_page_trees,
 };
 
 const NO_REPLACEMENTS: &str = "There are no replacements in the mempool yet!";
@@ -23,6 +27,9 @@ const RBF_01: &str =
     include_str!("../../../ref/mempool/frontend/cypress/fixtures/rbf_page/rbf_01.json");
 const RBF_02: &str =
     include_str!("../../../ref/mempool/frontend/cypress/fixtures/rbf_page/rbf_02.json");
+const SHARED_RBF_01: &str = include_str!("../../shared/tests/fixtures/rbf_01.json");
+const SHARED_RBF_02: &str = include_str!("../../shared/tests/fixtures/rbf_02.json");
+const EMPTY_LIST: &str = "[]";
 
 #[derive(Clone)]
 struct Rec {
@@ -157,7 +164,107 @@ fn deliver_socket(host: &mut ScreenHost<Rec>, fixture: &str) {
 }
 
 #[test]
+fn rbf_page_paints_recorded_json_trees() {
+    splora_frontend_shared::later_rbf_page();
+
+    let list = parse_rbf_list(EMPTY_LIST).expect("opening GET list");
+    assert!(
+        list.is_empty(),
+        "Cypress opening intercept is an empty list"
+    );
+
+    let first = parse_rbf(SHARED_RBF_01).expect("rbf_01");
+    let first_latest = parse_rbf_latest(SHARED_RBF_01).expect("rbf_01 rbfLatest");
+    assert_eq!(first, first_latest);
+    assert_eq!(first.len(), 1);
+    assert_eq!(
+        first[0].tx.txid,
+        "f4bae4f626036250fd00d68490e572f65f66417452003a0f4c4d76f17a9fde68"
+    );
+
+    let painted_01 = paint_rbf_page_trees(EMPTY_LIST, SHARED_RBF_01);
+    assert_eq!(painted_01.list, list);
+    assert_eq!(painted_01.trees, first);
+    assert_eq!(painted_01.latest, first_latest);
+    assert_eq!(painted_01.availability, "served");
+    assert!(
+        painted_01.laid.contains(&first[0].tx.txid),
+        "rbf_01 paint must show the parsed tree txid: {}",
+        painted_01.laid
+    );
+    assert!(
+        painted_01.laid.contains("tree count 1"),
+        "rbf_01 paint must show parse_rbf length: {}",
+        painted_01.laid
+    );
+    assert!(
+        painted_01.row_heights.iter().all(|height| *height > 0.0),
+        "rbf_01 rows were not laid out"
+    );
+
+    let second = parse_rbf(SHARED_RBF_02).expect("rbf_02");
+    let second_latest = parse_rbf_latest(SHARED_RBF_02).expect("rbf_02 rbfLatest");
+    assert_eq!(second, second_latest);
+    assert_eq!(second.len(), 2);
+
+    let painted_02 = paint_rbf_page_trees(EMPTY_LIST, SHARED_RBF_02);
+    assert_eq!(painted_02.trees, second);
+    assert_eq!(painted_02.latest, second_latest);
+    assert!(
+        painted_02.laid.contains("tree count 2"),
+        "rbf_02 paint must show parse_rbf length: {}",
+        painted_02.laid
+    );
+    for tree in &second {
+        assert!(
+            painted_02.laid.contains(&tree.tx.txid),
+            "rbf_02 paint must show parsed tree {}: {}",
+            tree.tx.txid,
+            painted_02.laid
+        );
+    }
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/rbf_page.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("splora_frontend_shared::parse_rbf("),
+        "RBF page must call shared parse_rbf: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::parse_rbf_list("),
+        "RBF page must call shared parse_rbf_list: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::parse_rbf_latest("),
+        "RBF page must call shared parse_rbf_latest: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "RBF page hot paint must use optimize(speed): {path:?}"
+    );
+}
+
+#[test]
 fn rbf_page_gets_updated_over_websockets() {
+    let opening = splora_frontend_shared::rbf_page_initial();
+    assert!(
+        opening.shows_no_replacements,
+        "shared opening RBF page shows no replacements"
+    );
+    assert_eq!(
+        opening.replacement_tree_len,
+        Some(0),
+        "shared opening RBF page tree length is 0"
+    );
+    assert_eq!(
+        opening.requests.as_slice(),
+        [
+            "GET /api/v1/replacements",
+            "GET /api/v1/fullrbf/replacements",
+        ]
+    );
+
     let (mut host, rec) = host_with(empty_replacement_bodies());
     open_rbf(&mut host);
     assert_eq!(
@@ -170,4 +277,16 @@ fn rbf_page_gets_updated_over_websockets() {
 
     deliver_socket(&mut host, RBF_02);
     assert_eq!(tree_state(&host), "screen=rbf tree_count=2");
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/screens.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("rbf_page_initial("),
+        "RbfScreen must call shared rbf_page_initial: {path:?}"
+    );
+    assert!(
+        product.contains("rbf_socket_trees("),
+        "RbfScreen must call shared rbf_socket_trees: {path:?}"
+    );
 }

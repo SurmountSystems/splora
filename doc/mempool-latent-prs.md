@@ -2,9 +2,9 @@
 
 # Open Mempool electrs pull requests versus this tree
 
-This file is the in-repo decision log for **open** parent pull requests on [mempool/electrs](https://github.com/mempool/electrs) (accessed: 2026-09-20). Git parent stays that repository. This tree did not fork Blockstream. Do not merge `Blockstream/electrs`, `Blockstream/esplora`, or `romanz/electrs`. Lineage is [FORK.md](../FORK.md) section 1.
+This file is the in-repo decision log for **open** parent pull requests on [mempool/electrs](https://github.com/mempool/electrs) (accessed: 2026-09-20; 36e5ac45 wave quoted from this clone on 2026-12-27). Git parent stays that repository. The living parent tip is `36e5ac45a028535acdc763e5a6ad1b8f80fb55c9`. This tree did not fork Blockstream. Do not merge `Blockstream/electrs`, `Blockstream/esplora`, or `romanz/electrs`. Lineage is [FORK.md](../FORK.md) section 1.
 
-Live diffs were fetched on 2026-09-20 from `https://github.com/mempool/electrs/pull/NNN.diff`. The page-sizes branch is on that same parent as `mononaut/page-sizes` (not a public `mononaut/electrs` fork). Compare URL: `https://github.com/mempool/electrs/compare/mempool...mononaut/page-sizes.diff`. Commit `2dc61f50d41619ce99e4837451e7937836b2d0ad`.
+Live diffs were fetched on 2026-09-20 from `https://github.com/mempool/electrs/pull/NNN.diff`. The page-sizes branch is on that same parent as `mononaut/page-sizes` (not a public `mononaut/electrs` fork). Compare URL: `https://github.com/mempool/electrs/compare/mempool...mononaut/page-sizes.diff`. Commit `2dc61f50d41619ce99e4837451e7937836b2d0ad`. GitHub PR #163 later merged that branch (`eda20be05708e7302a600202f2a082b91d038898`).
 
 Hunter's razor for these rows: keep HTTP/1 header-read timeout 10 seconds, WebSocket 101, public `/signet` 307, NIP-98, rocksdb 0.24, bitcoin 0.32, clap 4, hyper 1, crates.io only (no git crates). Confirmation keys stay `C{txid}{blockhash}`.
 
@@ -26,6 +26,12 @@ Stances are **take**, **already here**, or **skip**. Titles are not evidence. Co
 | [#55](https://github.com/mempool/electrs/pull/55) log client IP | `0d12575047099ffd8f7518527ca09caa2d78c843` | **already here** (Electrum PROXY via crates.io `ppp`) / **skip** (REST XFF + git crate) |
 | [#47](https://github.com/mempool/electrs/pull/47) Liquid pegin sigops (draft) | `cc75f9eed307ea7ee82f05dbeeefbbf710309387` | **skip** the 2023 patch. **already here** for the undercount, via a current-types reconstruction |
 | `mononaut/page-sizes` (no PR) | `2dc61f50d41619ce99e4837451e7937836b2d0ad` | **skip** hard `MAX_HISTORY_TXS = 100`. **already here** for clamping unbounded `max_txs` to existing REST knobs. |
+| [#163](https://github.com/mempool/electrs/pull/163) `mononaut/page-sizes` merge | `eda20be05708e7302a600202f2a082b91d038898` | **already here** (clamp). **skip** hard `MAX_HISTORY_TXS = 100`. |
+| [#165](https://github.com/mempool/electrs/pull/165) SIGTERM/SIGINT remember | `160585b717f7538cab5d9092eec720d1a5e59bf8` | **already here** |
+| [#170](https://github.com/mempool/electrs/pull/170) bump-deps | `e55bd2a4a9b5549e95fb7f301152d8d2f37d6577` | **take** non-dep (`#![allow(clippy::uninlined_format_args)]`). **skip** dep/toolchain hunks. |
+| Electrum 150-batch (`a2528c88` + `0374fc5c`) | `bbd1e6e3a5887c2460618de01a204b492675b332` | **take**. Not GitHub PR #172. |
+| [#172](https://github.com/mempool/electrs/pull/172) security-policy | `6425f1d81879e7b079ca323d5c22f917ff5f33a3` | **take** `SECURITY.md` union. This clone's #172 is not Electrum 150-batch. |
+| [#167](https://github.com/mempool/electrs/pull/167) + [#173](https://github.com/mempool/electrs/pull/173) TTL compaction | `36e5ac45a028535acdc763e5a6ad1b8f80fb55c9` | **net revert**. Compaction stays enabled. |
 
 Take-now product work from these patches is already in this tree. Do not cherry-pick the skip rows. Liquid REST `sigops` on peg-in transactions counts sibling P2SH/witness plus Elements claim-script witness sigops. That is not a cherry-pick of #47. Hung Electrum join no longer delays the RocksDB flush: rest-stop, flush of the three column families, then a 5-second bounded join.
 
@@ -254,6 +260,74 @@ These Surmount contracts stay. They are not reasons to merge the skip rows.
 - Peg-in REST `sigops` counts sibling P2SH/witness plus claim-script witness sigops. Coinbase still returns legacy cost only. That is not a cherry-pick of #47.
 - HTTP/1 header-read timeout 10 seconds (`HTTP1_HEADER_READ_TIMEOUT`).
 - hyper 1, clap 4, bitcoin 0.32.8, rocksdb 0.24.0, panic abort.
+- Electrum 150 wallet calls and a separate checkpoint-proof bound (`MAX_BATCH = 150`, `MAX_CHECKPOINT_PROOFS_PER_BATCH = 20`).
+- `SECURITY.md` union (Surmount identity plus upstream mempool reporting).
+- RocksDB auto-compaction enabled after bulk load. No `ttl=0`.
+
+---
+
+## #163 Merge `mononaut/page-sizes`
+
+Stance: **already here** for the unbounded `max_txs` clamp. **skip** hard `MAX_HISTORY_TXS = 100`.
+
+Merge in this clone: `eda20be05708e7302a600202f2a082b91d038898` (Merge pull request #163 from mempool/mononaut/page-sizes). That lands `2dc61f50d41619ce99e4837451e7937836b2d0ad`. Same stance as the `mononaut/page-sizes` row above. This tree has no `MAX_HISTORY_TXS` constant. Named test: `huge_max_txs_is_clamped_to_rest_knobs_summary_default_stays_5000`.
+
+---
+
+## #165 Remember SIGTERM/SIGINT so every wait() sees it
+
+Stance: **already here**.
+
+Merge in this clone: `160585b717f7538cab5d9092eec720d1a5e59bf8` (Merge pull request #165 from mempool/junderw/fix-sigterm-sigint). Product commit `088757fa0310cc2cd314bd68fc8cc1e9fb377ea1` remembers the termination signal. This tree's `src/signal.rs` stores `interrupted: Arc<AtomicI32>` and named test `interrupt_is_seen_by_every_later_wait` covers SIGTERM. `rust-toolchain.toml` is already the living pin (channel 1.101.0). Do not retake the CI rust-installer half.
+
+---
+
+## #170 Non-dep take, deps skipped
+
+Stance: **take** the non-dep clippy allow. **skip** dep and toolchain hunks.
+
+Merge: `e55bd2a4a9b5549e95fb7f301152d8d2f37d6577`. Content: `83f0a79089b752bd0b4d192283f60949e7d674cc` (`fix: Update dependencies to fix cargo audit output`).
+
+Taken: `#![allow(clippy::uninlined_format_args)]` in `build.rs`, `src/lib.rs`, `src/bin/electrs.rs`, `src/bin/popular-scripts.rs`, `src/bin/tx-fingerprint-stats.rs`. That crate attribute is valid on rustc 1.101.0 / edition 2024.
+
+Skipped: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/audit.toml`. This tree stays rustc 1.101.0. Do not take the 1.88 / edition 2018 pin.
+
+---
+
+## Electrum 150-batch take (`a2528c88` + `0374fc5c`, merge `bbd1e6e3`)
+
+Stance: **take**. This is not GitHub PR #172.
+
+Commits in this clone:
+
+- `a2528c88f63e5d6936cdde9244396b13c026500b` electrum: bound batch dispatch and share checkpoint proof work
+- `0374fc5c13064a29f499b2ae4ffa1354182300da` electrum: allow 150 wallet calls per batch and bound checkpoint proofs separately
+- merge `bbd1e6e3a5887c2460618de01a204b492675b332` Merge commit from fork
+
+Landed as in `36e5ac45`: `MAX_BATCH = 150`, `MAX_CHECKPOINT_PROOFS_PER_BATCH = 20`, `JsonRpcV2Error::ServerBusy = 2`, `ErrorKind::HeaderProofBusy`, shared `HeaderProofCache`. Named tests: `batch_limit_allows_wallet_sync`, `checkpoint_limit_covers_both_methods_before_dispatch`, `checkpoint_proofs_match_uncached_branches`.
+
+---
+
+## #172 security-policy, not Electrum 150-batch
+
+Stance: **take** the `SECURITY.md` union.
+
+Merge in this clone: `6425f1d81879e7b079ca323d5c22f917ff5f33a3` (Merge pull request #172 from orangesurf/orangesurf/security-policy). Content: `ca551b618193b38ede8b0cff6f9240819b7181e1` (`docs: add a security policy for mempool/electrs`).
+
+GitHub PR #172 in this clone is that security-policy merge. It is not the Electrum 150-batch work. The union keeps Surmount identity, Hunter Beast private reports, rustc 1.101.0, and `FORK.md` appliance policy, plus upstream reporting (`security@mempool.space` and the GitHub advisory form). Named tests: `security_policy_file_exists_at_repo_root`, `security_policy_names_rustc_1_101_0_and_fork_md`.
+
+---
+
+## #167 + #173 net revert, compaction stays enabled
+
+Stance: **net revert**. Compaction stays enabled.
+
+- #167 merge `b65a03081bfc85ebca78d6a3d9cc96bcf2a92caa` (Merge pull request #167 from ZenulAbidin/disable-ttl-compaction)
+- #167 disable `8b6edcc232c73fb0e704f06aa662b7636a32af1b` (`db: disable RocksDB ttl compaction`)
+- #173 merge / living parent tip `36e5ac45a028535acdc763e5a6ad1b8f80fb55c9` (Merge pull request #173 from mempool/revert-167-disable-ttl-compaction)
+- #173 revert `cb5c31abca5713308e763379cffa7775a014ac32` (Revert "db: disable RocksDB ttl compaction")
+
+Did not apply `8b6edcc2` (`ttl=0` while auto-compaction is on). Working tree still bulk-loads with auto-compaction off, then turns it on. There is no `ttl=0` and no `ttl_is_zero_when_auto_compaction_is_enabled` test.
 
 ---
 
@@ -261,3 +335,4 @@ These Surmount contracts stay. They are not reasons to merge the skip rows.
 
 1. Shutdown order is rest-stop, flush of the three column families, bounded Electrum join, leftover watchdog. Do not re-open that as a hang-before-watchdog hole. Do not copy upstream #154 arm-first, which would skip the flush.
 2. Do not merge the skip rows. Do not add cache prefix `R`. Do not shrink summary from 5000 to 100. Do not take #47 as-is. Peg-in REST `sigops` is already reconstructed in this tree.
+3. Do not take #170 dep/toolchain hunks. Do not apply #167 `ttl=0`. Compaction stays enabled.

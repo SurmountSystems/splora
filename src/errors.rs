@@ -22,6 +22,8 @@ pub enum ErrorKind {
     DaemonBusy(String),
     /// Client-proxied bitcoind RPC transport failure or timeout. REST maps this to HTTP 504.
     DaemonUnavailable(String),
+    /// Checkpoint proof cache is held by another request. Electrum maps this to JSON-RPC busy.
+    HeaderProofBusy,
     /// Electrum client error.
     #[cfg(feature = "electrum-discovery")]
     ElectrumClient(electrum_client::Error),
@@ -44,6 +46,7 @@ impl fmt::Display for ErrorKind {
             ),
             ErrorKind::DaemonBusy(msg) => write!(f, "Daemon is busy: {msg}"),
             ErrorKind::DaemonUnavailable(msg) => write!(f, "Daemon is unavailable: {msg}"),
+            ErrorKind::HeaderProofBusy => write!(f, "Checkpoint proof busy, retry later"),
             #[cfg(feature = "electrum-discovery")]
             ErrorKind::ElectrumClient(e) => write!(f, "Electrum client error: {e:?}"),
             ErrorKind::Msg(s) => write!(f, "{s}"),
@@ -82,6 +85,7 @@ impl Error {
             }
             ErrorKind::DaemonBusy(_) => "Daemon RPC concurrency limit reached",
             ErrorKind::DaemonUnavailable(_) => "Daemon RPC unavailable",
+            ErrorKind::HeaderProofBusy => "Checkpoint proof busy, retry later",
             #[cfg(feature = "electrum-discovery")]
             ErrorKind::ElectrumClient(_) => "Electrum client error",
             ErrorKind::Msg(s) => s,

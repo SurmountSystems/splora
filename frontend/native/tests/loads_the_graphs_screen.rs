@@ -5,7 +5,8 @@
 //! Visit `/testnet4`, wait until the skeleton is gone, click `#btn-graphs`,
 //! and wait 1000 milliseconds.
 //! Paint for the open is `painted_shell_text` after `Screen::Dashboard` activate.
-//! No native paint path shows that control. This test calls `graphs_screen_lines`.
+//! The graphs screen paint opens one headless window and calls
+//! `splora_frontend_shared::after_graphs_button_loads_the_graphs_screen`.
 
 use std::collections::BTreeMap;
 
@@ -85,6 +86,23 @@ fn loads_the_graphs_screen() {
         "skeleton-loader remains in the painted shell after /testnet4\n{opened}"
     );
 
+    let shared = splora_frontend_shared::after_graphs_button_loads_the_graphs_screen();
+    assert!(shared.graphs_screen_active);
+    assert_eq!(shared.button_id, "btn-graphs");
+    assert_eq!(shared.route, "/graphs");
+
+    let painted_screen: String = splora_native::paint_loads_the_graphs_screen(
+        "/testnet4",
+        "#btn-graphs",
+        "/graphs",
+        0,
+        1000,
+    );
+    assert!(
+        painted_screen.contains("#btn-graphs") && painted_screen.contains("/graphs"),
+        "graphs screen paint must include the clicked control and route: {painted_screen:?}"
+    );
+
     let lines: Vec<String> = splora_native::graphs_screen_lines();
     let text = painted(&host);
     for line in ["btn-graphs", "screen: graphs", "wait_ms=1000"] {
@@ -97,4 +115,35 @@ fn loads_the_graphs_screen() {
             "activating the graphs control did not show {line} in the painted shell text\n{text}"
         );
     }
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/graphs_screen.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("headless().run"),
+        "graphs screen must paint through GPUI: {path:?}"
+    );
+    assert!(
+        product.contains("crate::open_headless::await_open_then_quit"),
+        "graphs screen must open through open_headless: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "graphs screen must mark hot GPUI paint with optimize(speed): {path:?}"
+    );
+    assert!(
+        product.contains("canvas("),
+        "graphs screen must lay out through GPUI canvas: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::after_graphs_button_loads_the_graphs_screen"),
+        "graphs screen must call shared after_graphs_button_loads_the_graphs_screen: {path:?}"
+    );
+
+    let body = include_str!("../../shared/tests/fixtures/statistics.json");
+    let stats = splora_frontend_shared::parse_statistics(body).expect("statistics fixture");
+    assert_eq!(stats.len(), 2);
+    assert_eq!(stats[0].added, 1_700_000_000);
+    assert_eq!(stats[0].vsizes.len(), 38);
+    assert_eq!(stats[1].count, 40_100.0);
 }

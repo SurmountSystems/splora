@@ -180,7 +180,7 @@ fn ten_thousand_sats_formats_as_rounded_usd_cents() {
 }
 
 #[test]
-fn statistics_mining_and_lightning_are_not_served() {
+fn statistics_mining_and_lightning_are_served() {
     for path in [
         "/api/v1/statistics",
         "/v1/mining",
@@ -189,7 +189,7 @@ fn statistics_mining_and_lightning_are_not_served() {
         "/api/v1/lightning/statistics/latest",
         "/Lightning/nodes",
     ] {
-        assert_eq!(route_availability(path), "not-served", "{path}");
+        assert_eq!(route_availability(path), "served", "{path}");
     }
     assert_ne!(route_availability("/blocks"), "not-served");
 
@@ -218,7 +218,7 @@ fn statistics_mining_and_lightning_are_not_served() {
 fn historical_price_is_not_checked_and_is_not_a_served_price_api() {
     let path = "/api/v1/historical-price";
     assert_eq!(route_availability(path), "not-checked");
-    assert_eq!(route_availability("/v1/prices"), "not-served");
+    assert_eq!(route_availability("/v1/prices"), "served");
     let routes = path_list();
     assert!(
         routes.iter().all(|route| route.pattern != path),
@@ -236,7 +236,7 @@ fn historical_price_is_not_checked_and_is_not_a_served_price_api() {
 }
 
 #[test]
-fn replacements_and_tx_rbf_paths_are_not_served() {
+fn replacements_and_tx_rbf_paths_are_served() {
     let paths = [
         "/api/v1/replacements",
         "/api/v1/fullrbf/replacements",
@@ -244,7 +244,7 @@ fn replacements_and_tx_rbf_paths_are_not_served() {
         "/api/v1/tx/f81a08699b62b2070ad8fe0f2a076f8bea0386a2fdcd8124caee42cbc564a0d5/rbf",
     ];
     for path in paths {
-        assert_eq!(route_availability(path), "not-served", "{path}");
+        assert_eq!(route_availability(path), "served", "{path}");
     }
     let routes = path_list();
     for path in paths {
@@ -261,9 +261,9 @@ fn replacements_and_tx_rbf_paths_are_not_served() {
         route_availability("/api/v1/historical-price"),
         "not-checked"
     );
-    assert_eq!(route_availability("/api/v1/statistics"), "not-served");
-    assert_eq!(route_availability("/v1/mining"), "not-served");
-    assert_eq!(route_availability("/lightning"), "not-served");
+    assert_eq!(route_availability("/api/v1/statistics"), "served");
+    assert_eq!(route_availability("/v1/mining"), "served");
+    assert_eq!(route_availability("/lightning"), "served");
 }
 
 #[test]

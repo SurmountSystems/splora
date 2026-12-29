@@ -4,7 +4,8 @@
 //! Visit `/testnet4`, wait until the skeleton is gone, click `#btn-pools`,
 //! and wait 1000 milliseconds.
 //! Paint for the open is `painted_shell_text` after `Screen::Dashboard` activate.
-//! No native paint path shows that control. This test calls `pools_screen_lines`.
+//! The pools screen paint opens one headless window and calls
+//! `splora_frontend_shared::pools_screen_after_pools_control`.
 
 use std::collections::BTreeMap;
 
@@ -84,6 +85,11 @@ fn loads_the_pools_screen() {
         "skeleton-loader remains in the painted shell after /testnet4\n{opened}"
     );
 
+    let shared = splora_frontend_shared::pools_screen_after_pools_control();
+    assert!(shared.pools_screen_active);
+    let painted_screen = splora_native::pools_screen::paint_pools_screen();
+    assert_eq!(painted_screen, shared);
+
     let lines: Vec<String> = splora_native::pools_screen_lines();
     let text = painted(&host);
     for line in ["btn-pools", "screen: pools", "wait_ms=1000"] {
@@ -96,4 +102,34 @@ fn loads_the_pools_screen() {
             "activating the pools control did not show {line} in the painted shell text\n{text}"
         );
     }
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pools_screen.rs");
+    let product =
+        std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {path:?}: {error}"));
+    assert!(
+        product.contains("headless().run"),
+        "pools screen must paint through GPUI: {path:?}"
+    );
+    assert!(
+        product.contains("crate::open_headless::await_open_then_quit"),
+        "pools screen must open through open_headless: {path:?}"
+    );
+    assert!(
+        product.contains("#[optimize(speed)]"),
+        "pools screen must mark hot GPUI paint with optimize(speed): {path:?}"
+    );
+    assert!(
+        product.contains("canvas("),
+        "pools screen must lay out through GPUI canvas: {path:?}"
+    );
+    assert!(
+        product.contains("splora_frontend_shared::pools_screen_after_pools_control"),
+        "pools screen must call shared pools_screen_after_pools_control: {path:?}"
+    );
+
+    let body = include_str!("../../shared/tests/fixtures/mining_pool.json");
+    let stat = splora_frontend_shared::parse_pool(body).expect("mining_pool fixture");
+    assert_eq!(stat.pool.slug, "foundryusa");
+    assert_eq!(stat.block_count.all, 51_234);
+    assert_eq!(stat.reported_hashrate, None);
 }

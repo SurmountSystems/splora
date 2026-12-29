@@ -1,0 +1,75 @@
+{
+  "nodes": [
+    {
+      "last_update": 1700000000,
+      "pub_key": "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "alias": "alice",
+      "addresses": [
+        {
+          "network": "tcp",
+          "addr": "1.2.3.4:9735"
+        }
+      ],
+      "color": "#3399ff",
+      "features": {
+        "0": {
+          "name": "data-loss-protect",
+          "is_required": true,
+          "is_known": true
+        },
+        "5": {
+          "name": "upfront-shutdown-script",
+          "is_required": false,
+          "is_known": true
+        }
+      }
+    },
+    {
+      "last_update": 1700000100,
+      "pub_key": "03bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "alias": "bob",
+      "addresses": [
+        {
+          "network": "tcp",
+          "addr": "[::1]:9735"
+        }
+      ],
+      "color": "#ff9900",
+      "features": {
+        "0": {
+          "name": "data-loss-protect",
+          "is_required": true,
+          "is_known": true
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "channel_id": "761234567890123456",
+      "chan_point": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0",
+      "last_update": 1700000200,
+      "node1_pub": "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "node2_pub": "03bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "capacity": "1000000",
+      "node1_policy": {
+        "time_lock_delta": 40,
+        "min_htlc": "1000",
+        "fee_base_msat": "1000",
+        "fee_rate_milli_msat": "1",
+        "disabled": false,
+        "max_htlc_msat": "990000000",
+        "last_update": 1700000200
+      },
+      "node2_policy": {
+        "time_lock_delta": 80,
+        "min_htlc": "1000",
+        "fee_base_msat": "0",
+        "fee_rate_milli_msat": "250",
+        "disabled": false,
+        "max_htlc_msat": "990000000",
+        "last_update": 1700000200
+      }
+    }
+  ]
+}

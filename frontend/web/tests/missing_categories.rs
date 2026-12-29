@@ -1,5 +1,6 @@
 //! Graphs page text includes the Angular card title
-//! `Mempool by vBytes (sat/vByte)`. Hashrate renders `not-served`.
+//! `Mempool by vBytes (sat/vByte)`. Hashrate renders shared
+//! `route_availability("/v1/mining")`.
 //! The price chart names `/api/v1/historical-price` and renders `not-checked`.
 //! No chart is drawn. No price is requested.
 
@@ -70,7 +71,7 @@ fn graphs_hashrate_and_price_chart_show_route_tokens() {
         graphs_page_text().contains("Mempool by vBytes (sat/vByte)"),
         "graphs page text must include the Angular card title"
     );
-    assert_eq!(hashrate_page_text(), "not-served");
+    assert_eq!(hashrate_page_text(), "served");
     assert_eq!(price_chart_page_text(), "not-checked");
 
     let src = views_source();

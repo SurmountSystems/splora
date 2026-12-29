@@ -1,0 +1,28 @@
+{
+  "channel": {
+    "capacity": 1000000,
+    "funding_ratio": 0.6,
+    "closing_fee": 330,
+    "single_funded": false
+  },
+  "left": {
+    "alias": "alice",
+    "public_key": "02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "channels": 12,
+    "capacity": 5000000,
+    "fee_rate": 1,
+    "base_fee_mtokens": 1000,
+    "funding_balance": 600000,
+    "closing_balance": 400000
+  },
+  "right": {
+    "alias": "bob",
+    "public_key": "03bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "channels": 8,
+    "capacity": 3000000,
+    "fee_rate": 250,
+    "base_fee_mtokens": 0,
+    "funding_balance": 400000,
+    "closing_balance": 599670
+  }
+}
