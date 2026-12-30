@@ -2705,25 +2705,28 @@ fn address_to_scripthash(addr: &str, network: Network) -> Result<FullHash, HttpE
     let addr = {
         use bitcoin::address::NetworkUnchecked;
         let unchecked: bitcoin::Address<NetworkUnchecked> = addr.parse()?;
-        let bnetwork = bitcoin::Network::from(network);
-        // Testnet, Regtest and Signet all share the same version bytes,
-        // so we need to allow require_network to succeed for all testnet-family networks
-        let testnet_family = [
-            bitcoin::Network::Testnet,
-            bitcoin::Network::Regtest,
-            bitcoin::Network::Signet,
-            bitcoin::Network::Testnet4,
-        ];
-        if testnet_family.contains(&bnetwork) {
-            // Try each testnet-family network
-            testnet_family
-                .iter()
-                .find_map(|&net| unchecked.clone().require_network(net).ok())
-                .ok_or_else(|| HttpError::from("Address on invalid network".to_string()))?
-        } else {
-            unchecked
-                .require_network(bnetwork)
-                .map_err(|_| HttpError::from("Address on invalid network".to_string()))?
+        // rust-bitcoin 0.32 has no Testnet5 variant. Testnet5 uses Testnet4
+        // version bytes (`tb`). Xbt uses Bitcoin mainnet version bytes (`bc`).
+        match network {
+            Network::Testnet
+            | Network::Regtest
+            | Network::Signet
+            | Network::Testnet4
+            | Network::Testnet5 => {
+                let testnet_family = [
+                    bitcoin::Network::Testnet,
+                    bitcoin::Network::Regtest,
+                    bitcoin::Network::Signet,
+                    bitcoin::Network::Testnet4,
+                ];
+                testnet_family
+                    .iter()
+                    .find_map(|&net| unchecked.clone().require_network(net).ok())
+                    .ok_or_else(|| HttpError::from("Address on invalid network".to_string()))?
+            }
+            Network::Bitcoin | Network::Xbt => unchecked
+                .require_network(bitcoin::Network::Bitcoin)
+                .map_err(|_| HttpError::from("Address on invalid network".to_string()))?,
         }
     };
     #[cfg(feature = "liquid")]
@@ -3627,5 +3630,61 @@ mod tests {
                 hash, result, core_difficulty,
             );
         }
+    }
+
+    /// BIP173 P2WPKH vectors. testnet / signet / testnet4 / testnet5 share `tb`.
+    #[cfg(not(feature = "liquid"))]
+    const REST_TB_P2WPKH: &str = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+    #[cfg(not(feature = "liquid"))]
+    const REST_BC_P2WPKH: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+
+    /// Named contract: REST address matching accepts `Network::Testnet5` the
+    /// same way testnet, signet, and testnet4 already do (`tb` / testnet-family).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_serves_testnet5_network() {
+        use super::address_to_scripthash;
+        use crate::chain::Network;
+
+        let expected = address_to_scripthash(REST_TB_P2WPKH, Network::Testnet)
+            .expect("REST already accepts a testnet tb address");
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Signet).expect("signet tb"),
+            expected
+        );
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Testnet4).expect("testnet4 tb"),
+            expected
+        );
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Testnet5)
+                .expect("REST must accept a testnet-family address on Network::Testnet5"),
+            expected
+        );
+
+        let err = address_to_scripthash(REST_BC_P2WPKH, Network::Testnet5).unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.1, "Address on invalid network");
+    }
+
+    /// Named contract: REST address matching accepts `Network::Xbt` the same
+    /// way bitcoin already does (`bc` / mainnet version bytes).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_serves_xbt_network() {
+        use super::address_to_scripthash;
+        use crate::chain::Network;
+
+        let expected = address_to_scripthash(REST_BC_P2WPKH, Network::Bitcoin)
+            .expect("REST already accepts a bitcoin bc address");
+        assert_eq!(
+            address_to_scripthash(REST_BC_P2WPKH, Network::Xbt)
+                .expect("REST must accept a mainnet address on Network::Xbt"),
+            expected
+        );
+
+        let err = address_to_scripthash(REST_TB_P2WPKH, Network::Xbt).unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.1, "Address on invalid network");
     }
 }

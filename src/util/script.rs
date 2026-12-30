@@ -104,10 +104,25 @@ impl ScriptToAsm for elements::Script {}
 pub trait ScriptToAddr {
     fn to_address_str(&self, network: Network) -> Option<String>;
 }
+
+/// Address encoding network. Testnet5 uses the same params as
+/// `BNetwork::Testnet4` (Bech32 `tb`, Base58 pubkey 111 / script 196).
+/// Xbt uses Bitcoin mainnet params.
+#[cfg(not(feature = "liquid"))]
+fn bitcoin_address_network(network: Network) -> bitcoin::Network {
+    match network {
+        Network::Bitcoin | Network::Xbt => bitcoin::Network::Bitcoin,
+        Network::Testnet => bitcoin::Network::Testnet,
+        Network::Testnet4 | Network::Testnet5 => bitcoin::Network::Testnet4,
+        Network::Regtest => bitcoin::Network::Regtest,
+        Network::Signet => bitcoin::Network::Signet,
+    }
+}
+
 #[cfg(not(feature = "liquid"))]
 impl ScriptToAddr for bitcoin::Script {
     fn to_address_str(&self, network: Network) -> Option<String> {
-        bitcoin::Address::from_script(self, bitcoin::Network::from(network))
+        bitcoin::Address::from_script(self, bitcoin_address_network(network))
             .ok()
             .map(|s| s.to_string())
     }
@@ -189,5 +204,85 @@ pub fn get_innerscripts(txin: &TxIn, prevout: &TxOut) -> InnerScripts {
     InnerScripts {
         redeem_script,
         witness_script,
+    }
+}
+
+#[cfg(all(test, not(feature = "liquid")))]
+mod tests {
+    use super::ScriptToAddr;
+    use crate::chain::{Network, Script};
+
+    fn p2wpkh() -> Script {
+        Script::from(
+            hex::decode("0014751e76e8199196d454941c45d1b3a323f1433bd6").expect("p2wpkh hex"),
+        )
+    }
+
+    fn p2pkh() -> Script {
+        Script::from(
+            hex::decode("76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac").expect("p2pkh hex"),
+        )
+    }
+
+    fn p2sh() -> Script {
+        Script::from(
+            hex::decode("a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1887").expect("p2sh hex"),
+        )
+    }
+
+    /// Named contract: testnet5 uses the same address params as testnet4 /
+    /// `BNetwork::Testnet4` (Bech32 `tb`, Base58 pubkey 111 / script 196).
+    #[test]
+    fn testnet5_to_address_str_matches_testnet4_tb_and_base58_111_196() {
+        assert_eq!(
+            super::bitcoin_address_network(Network::Testnet5),
+            bitcoin::Network::Testnet4
+        );
+        assert_eq!(
+            bitcoin::Network::from(Network::Testnet5),
+            bitcoin::Network::Testnet4
+        );
+        let tb_t4 = p2wpkh().to_address_str(Network::Testnet4).expect("t4 tb");
+        let tb_t5 = p2wpkh().to_address_str(Network::Testnet5).expect("t5 tb");
+        assert_eq!(tb_t4, tb_t5);
+        assert_eq!(tb_t5, "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx");
+
+        let pkh_t4 = p2pkh().to_address_str(Network::Testnet4).expect("t4 p2pkh");
+        let pkh_t5 = p2pkh().to_address_str(Network::Testnet5).expect("t5 p2pkh");
+        assert_eq!(pkh_t4, pkh_t5);
+        let pkh_payload = bitcoin::base58::decode_check(&pkh_t5).expect("p2pkh base58");
+        assert_eq!(pkh_payload[0], 111, "testnet5 p2pkh version is 111");
+
+        let sh_t4 = p2sh().to_address_str(Network::Testnet4).expect("t4 p2sh");
+        let sh_t5 = p2sh().to_address_str(Network::Testnet5).expect("t5 p2sh");
+        assert_eq!(sh_t4, sh_t5);
+        let sh_payload = bitcoin::base58::decode_check(&sh_t5).expect("p2sh base58");
+        assert_eq!(sh_payload[0], 196, "testnet5 p2sh version is 196");
+    }
+
+    /// Named contract: xbt addresses use bitcoin mainnet params
+    /// (`Xbt` -> `BNetwork::Bitcoin`, `bc` / 0 / 5).
+    #[test]
+    fn xbt_to_address_str_matches_bitcoin() {
+        assert_eq!(
+            super::bitcoin_address_network(Network::Xbt),
+            bitcoin::Network::Bitcoin
+        );
+        assert_eq!(
+            bitcoin::Network::from(Network::Xbt),
+            bitcoin::Network::Bitcoin
+        );
+        let bc_main = p2wpkh().to_address_str(Network::Bitcoin).expect("main bc");
+        let bc_xbt = p2wpkh().to_address_str(Network::Xbt).expect("xbt bc");
+        assert_eq!(bc_main, bc_xbt);
+        assert_eq!(bc_xbt, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+
+        let pkh = p2pkh().to_address_str(Network::Xbt).expect("xbt p2pkh");
+        let pkh_payload = bitcoin::base58::decode_check(&pkh).expect("p2pkh base58");
+        assert_eq!(pkh_payload[0], 0, "xbt p2pkh version is 0");
+
+        let sh = p2sh().to_address_str(Network::Xbt).expect("xbt p2sh");
+        let sh_payload = bitcoin::base58::decode_check(&sh).expect("p2sh base58");
+        assert_eq!(sh_payload[0], 5, "xbt p2sh version is 5");
     }
 }

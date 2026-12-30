@@ -135,6 +135,31 @@ fn segwit_similarity_uses_a_32_character_alphabet_and_the_hrp_discount() {
 }
 
 #[test]
+fn testnet5_segwit_uses_tb_hrp_discount() {
+    assert!(address_parts("tb1qabcdZZZZ", "tb1qabcdYYYY", "v0_p2wpkh", "testnet5", 2).is_none());
+    let parts = address_parts("tb1qabcdZZZZ", "tb1qabcdYYYY", "v0_p2wpkh", "testnet5", 1).unwrap();
+    assert_eq!(parts.prefix, "tb1qabcd");
+    assert_eq!(parts.infix, "ZZZZ");
+    assert_eq!(parts.postfix, "");
+    let signet = address_parts("tb1qabcdZZZZ", "tb1qabcdYYYY", "v0_p2wpkh", "signet", 1).unwrap();
+    assert_eq!(parts, signet);
+    let mutinynet =
+        address_parts("tb1qabcdZZZZ", "tb1qabcdYYYY", "v0_p2wpkh", "mutinynet", 1).unwrap();
+    assert_eq!(parts, mutinynet);
+}
+
+#[test]
+fn xbt_segwit_uses_bc_hrp_discount() {
+    assert!(address_parts("bc1qabcdZZZZ", "bc1qabcdYYYY", "v0_p2wpkh", "xbt", 2).is_none());
+    let parts = address_parts("bc1qabcdZZZZ", "bc1qabcdYYYY", "v0_p2wpkh", "xbt", 1).unwrap();
+    assert_eq!(parts.prefix, "bc1qabcd");
+    assert_eq!(parts.infix, "ZZZZ");
+    assert_eq!(parts.postfix, "");
+    let mainnet = address_parts("bc1qabcdZZZZ", "bc1qabcdYYYY", "v0_p2wpkh", "mainnet", 1).unwrap();
+    assert_eq!(parts, mainnet);
+}
+
+#[test]
 fn a_single_differing_character_stays_inside_the_matched_span() {
     let parts = address_parts("1abcXdef", "1abcYdef", "p2pkh", "mainnet", 1).unwrap();
     assert_eq!(parts.prefix, "1abcXdef");

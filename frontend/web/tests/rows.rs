@@ -2,9 +2,10 @@
 //!
 //! One `<tr>` per block or transaction. A flat sentence in a `<pre>` is not a row.
 
+use splora_api::Network;
 use splora_web::{
-    address_fields_text, address_rows_markup, block_rows_markup, blocks_rows_markup,
-    dashboard_rows_markup, transaction_row_markup,
+    address_fields_text, address_rows_markup, block_details_markup, block_header_hex_markup,
+    block_rows_markup, blocks_rows_markup, dashboard_rows_markup, transaction_row_markup,
 };
 
 const BLOCK_HASH: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -399,4 +400,39 @@ fn utxo_omitted_value_paints_confidential_blank_or_zero() {
     assert!(!text.contains(&commitment), "{text}");
     assert!(!text.contains("Some("), "{text}");
     assert!(!text.contains("0.001"), "{text}");
+}
+
+/// Knots `src/test/data/block_header_v2.json` profile 0. 164 bytes = 80 + 84 extra.
+const XBT_HEADER_HEX: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+
+#[test]
+fn web_rows_xbt_header_is_164_bytes() {
+    assert_eq!(Network::Xbt.api_prefix(), "/xbt/api");
+    assert_eq!(XBT_HEADER_HEX.len(), 328);
+    assert_eq!(XBT_HEADER_HEX.len() / 2, 80 + 84);
+    let markup =
+        block_header_hex_markup(&block_details_markup(&block_json(), true), XBT_HEADER_HEX);
+    assert!(
+        markup.contains(&format!(
+            "<td class=\"block-header-hex\">{XBT_HEADER_HEX}</td>"
+        )),
+        "{markup}"
+    );
+}
+
+#[test]
+fn web_rows_bitcoin_header_stays_80_bytes() {
+    assert_eq!(Network::Testnet5.api_prefix(), "/testnet5/api");
+    let hex = "0123456789abcdef".repeat(10);
+    assert_eq!(hex.len(), 160);
+    assert_eq!(hex.len() / 2, 80);
+    let markup = block_header_hex_markup(&block_details_markup(&block_json(), true), &hex);
+    assert!(
+        markup.contains(&format!("<td class=\"block-header-hex\">{hex}</td>")),
+        "{markup}"
+    );
+    assert!(
+        !markup.contains(&format!("{hex}00")),
+        "80-byte Bitcoin header must not be padded: {markup}"
+    );
 }

@@ -463,7 +463,9 @@ pub fn status_from_mempool(body: &str) -> Result<MempoolStatus, ParseError> {
 
 const SEARCH_NETWORKS: &[&str] = &[
     "mainnet",
+    "xbt",
     "testnet4",
+    "testnet5",
     "testnet",
     "signet",
     "regtest",
@@ -488,8 +490,8 @@ fn address_shape_matches(typed: &str, network: &str) -> bool {
         return true;
     }
     match network {
-        "mainnet" => mainnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"bc1", b"BC1"),
-        "testnet" | "testnet4" | "signet" => {
+        "mainnet" | "xbt" => mainnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"bc1", b"BC1"),
+        "testnet" | "testnet4" | "testnet5" | "signet" => {
             testnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"tb1", b"TB1")
         }
         "regtest" => testnet_base58_shape(bytes) || bech32_hrp_shape(bytes, b"bcrt1", b"BCRT1"),
@@ -585,12 +587,14 @@ fn is_bech32_upper(b: u8) -> bool {
 }
 
 fn is_testnet_like(network: &str) -> bool {
-    matches!(network, "testnet" | "testnet4" | "signet")
+    matches!(network, "testnet" | "testnet4" | "testnet5" | "signet")
 }
 
 fn is_valid_address(address: &str, network: &str) -> bool {
-    if !matches!(network, "" | "mainnet" | "testnet" | "testnet4" | "signet")
-        || address.starts_with('0')
+    if !matches!(
+        network,
+        "" | "mainnet" | "xbt" | "testnet" | "testnet4" | "testnet5" | "signet"
+    ) || address.starts_with('0')
     {
         return true;
     }

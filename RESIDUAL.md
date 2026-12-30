@@ -382,6 +382,34 @@ That is shared nixpkgs secp256k1 0.8.0, not an in-tarball secp
 compile-in. Drv eval alone is no longer the last word for Core secp.
 That 31.1 ELF has no `NEEDED` libleveldb.
 
+This wave documents four GitHub issues as landed pins in
+[FORK.md](FORK.md) section 4 and
+[doc/upstream-pins.md](doc/upstream-pins.md). They are not Open leftover
+of this wave:
+
+- [splora#2](https://github.com/SurmountSystems/splora/issues/2)
+  CPU targets on Core 32.2 (`-march=x86-64-v3` default,
+  inherit `gcc.arch`, forbid `native`, overlay `final.callPackage`).
+- [splora#4](https://github.com/SurmountSystems/splora/issues/4) HDD
+  blocks dir (`hddBlocksDir` default `"/mnt/hdd"`, `-datadir` stays
+  `/var/lib`, nested `--blocks-dir` table in FORK.md).
+- [splora#8](https://github.com/SurmountSystems/splora/issues/8) opt-in
+  testnet5 (BIP 95 v1.0.0 constants, frozen ports, `/testnet5` before
+  `/testnet`, not a default instance).
+- [splora#3](https://github.com/SurmountSystems/splora/issues/3) opt-in
+  xbt / Knots / DATUM (Knots git commit
+  `b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1`, DATUM git commit
+  `69c61a95cb941c35138c30b8d738e789ad8cdac1`, XBT split and BLAKE2b
+  heights, `/xbt` prefix, DATUM off until `mining.pool_address`).
+
+This residual close is the docs pin. Product Nix, indexer, and explorer
+files are owned by the other specialists in the same wave. Exclusive
+`just check-remote` and `just check-remote-release` stay the closing
+gates for those product files. The Knots tarball SHA-256 in
+[doc/upstream-pins.md](doc/upstream-pins.md) is the `sha256` string
+quoted from `nix/bitcoind-knots.nix` on disk. This docs slice did not
+edit that nix file.
+
 ## Shared path crate called from both apps in tests
 
 The shared path crate `splora-frontend-shared` exists at `frontend/shared`. An earlier `cargo test --manifest-path frontend/shared/Cargo.toml` exited 0, with 15 tests. Evidence report: `/home/hunter/.agents/reports/frontend-shared.md`. That count is the path-crate run. It is not the latest shared test. The serde note and the port-test run further down are earlier shared runs. The latest shared cargo test is under Shared field contract below.
@@ -461,6 +489,10 @@ The native screen uses the same `BlockRow` and `TxRow`. Test `screens::tests::sc
 The frontend Angular test port is finished at 177 ported, 0 later, and 0 no backend. Indexer REST match arms for mining, prices, statistics, replace-by-fee, and lightning may still be landing.
 
 ## Open
+
+Do not re-open splora#2 CPU targets, splora#4 HDD blocks dir, splora#8
+testnet5, or splora#3 xbt / Knots / DATUM as Open leftover of this wave.
+Those pins live in [FORK.md](FORK.md) section 4.
 
 The rest-of-indexer wave is in the tree. Shared parsers are in frontend/shared. The GPUI program shows compact history, a multi-address post, per-output spends, the transaction at an index, raw header and raw block and raw transaction and merkleblock proof beside the rows, and the liquid registry and supply only on liquid. That GPUI review passed. The Leptos page shows raw block bytes and raw transaction bytes as hex beside the rows, and a failed block-height body is a notice. The review of that Leptos fix passed. The frontend Angular test port in `doc/angular-test-port.md` is 177 ported, 0 later, and 0 no backend. Arithmetic: 177 plus 0 plus 0 equals 177. Mining, statistics, prices, replace-by-fee, and lightning are served in the frontend shared contract. Lightning tests use LND REST fixtures, not gRPC. Indexer REST match arms for those paths may still be landing. A person has not used either program against a live indexer.
 

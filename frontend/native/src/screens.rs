@@ -179,7 +179,7 @@ impl Screen {
     }
 }
 
-/// The five indexer networks. Signet is not an entry.
+/// The seven indexer networks. Signet is not an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetworkSwitcher {
     selected: Network,
@@ -225,8 +225,19 @@ pub fn network_label(network: Network) -> &'static str {
         Network::Mainnet => "mainnet",
         Network::Testnet3 => "testnet3",
         Network::Testnet4 => "testnet4",
+        Network::Testnet5 => "testnet5",
         Network::Mutinynet => "mutinynet",
         Network::Liquid => "liquid",
+        Network::Xbt => "xbt",
+    }
+}
+
+/// Bech32 HRP for native addresses. Testnet5 uses tb. XBT uses bc.
+pub fn address_hrp(network: Network) -> &'static str {
+    match network {
+        Network::Mainnet | Network::Xbt => "bc",
+        Network::Testnet3 | Network::Testnet4 | Network::Testnet5 | Network::Mutinynet => "tb",
+        Network::Liquid => "ex",
     }
 }
 
@@ -4298,9 +4309,9 @@ fn rbf_feature_enabled(tx: &splora_frontend_shared::wire::Transaction, network: 
 
 fn rbf_activation_height(network: Network) -> Option<u64> {
     match network {
-        Network::Mainnet => Some(399_701),
+        Network::Mainnet | Network::Xbt => Some(399_701),
         Network::Testnet3 => Some(720_255),
-        Network::Testnet4 | Network::Mutinynet => Some(0),
+        Network::Testnet4 | Network::Testnet5 | Network::Mutinynet => Some(0),
         Network::Liquid => None,
     }
 }
@@ -4349,9 +4360,9 @@ fn segwit_feature_enabled(
 
 fn segwit_activation_height(network: Network) -> Option<u64> {
     match network {
-        Network::Mainnet => Some(477_120),
+        Network::Mainnet | Network::Xbt => Some(477_120),
         Network::Testnet3 => Some(872_730),
-        Network::Testnet4 | Network::Mutinynet => Some(0),
+        Network::Testnet4 | Network::Testnet5 | Network::Mutinynet => Some(0),
         Network::Liquid => None,
     }
 }
@@ -4395,9 +4406,9 @@ fn taproot_feature_enabled(
 
 fn taproot_activation_height(network: Network) -> Option<u64> {
     match network {
-        Network::Mainnet => Some(709_632),
+        Network::Mainnet | Network::Xbt => Some(709_632),
         Network::Testnet3 => Some(2_032_291),
-        Network::Testnet4 | Network::Mutinynet => Some(0),
+        Network::Testnet4 | Network::Testnet5 | Network::Mutinynet => Some(0),
         Network::Liquid => None,
     }
 }
@@ -5194,8 +5205,10 @@ fn poison_network_name(network: Network) -> &'static str {
         Network::Mainnet => "mainnet",
         Network::Testnet3 => "testnet",
         Network::Testnet4 => "testnet4",
+        Network::Testnet5 => "testnet5",
         Network::Mutinynet => "signet",
         Network::Liquid => "liquid",
+        Network::Xbt => "xbt",
     }
 }
 
@@ -6501,8 +6514,8 @@ mod tests {
 
     #[test]
     fn prefix_table_has_five_networks_and_no_signet_backend() {
-        assert_eq!(Network::ALL.len(), 5);
-        assert_eq!(NetworkSwitcher::networks().len(), 5);
+        assert_eq!(Network::ALL.len(), 7);
+        assert_eq!(NetworkSwitcher::networks().len(), 7);
         let switcher = NetworkSwitcher::new(Network::Mainnet);
         assert_eq!(
             switcher.prefixes(),
@@ -6510,8 +6523,10 @@ mod tests {
                 "/api",
                 "/testnet/api",
                 "/testnet4/api",
+                "/testnet5/api",
                 "/mutinynet/api",
                 "/liquid/api",
+                "/xbt/api",
             ]
         );
         for network in Network::ALL {
@@ -6522,7 +6537,15 @@ mod tests {
         let labels = switcher.labels();
         assert_eq!(
             labels,
-            vec!["mainnet", "testnet3", "testnet4", "mutinynet", "liquid"]
+            vec![
+                "mainnet",
+                "testnet3",
+                "testnet4",
+                "testnet5",
+                "mutinynet",
+                "liquid",
+                "xbt",
+            ]
         );
         assert!(labels.iter().all(|label| !label.contains("signet")));
         assert!(
@@ -6532,6 +6555,115 @@ mod tests {
                 .all(|prefix| *prefix != SIGNET_PATH)
         );
         assert!(!switcher.summary().contains("signet"));
+    }
+
+    #[test]
+    fn screens_lists_testnet5_and_xbt_prefixes() {
+        let switcher = NetworkSwitcher::new(Network::Mainnet);
+        let prefixes = switcher.prefixes();
+        assert!(
+            prefixes.contains(&"/testnet5/api"),
+            "native switcher missing /testnet5/api: {prefixes:?}"
+        );
+        assert!(
+            prefixes.contains(&"/xbt/api"),
+            "native switcher missing /xbt/api: {prefixes:?}"
+        );
+        assert_eq!(api_prefix(Network::Testnet5), "/testnet5/api");
+        assert_eq!(api_prefix(Network::Xbt), "/xbt/api");
+        assert!(!prefixes.iter().any(|prefix| prefix.contains("signet")));
+    }
+
+    #[test]
+    fn signet_is_http_307_to_mutinynet_not_a_native_backend() {
+        assert!(!signet_is_backend());
+        assert_eq!(splora_api::signet_redirect(), (307, "/mutinynet"));
+        assert!(!is_backend_network("signet"));
+        assert!(!is_backend_network("/signet"));
+        assert!(!is_backend_network("/signet/api"));
+        let switcher = NetworkSwitcher::new(Network::Mainnet);
+        assert!(
+            switcher
+                .prefixes()
+                .iter()
+                .all(|prefix| *prefix != SIGNET_PATH && !prefix.contains("signet")),
+            "signet must not be a native backend prefix: {:?}",
+            switcher.prefixes()
+        );
+        assert!(
+            switcher
+                .labels()
+                .iter()
+                .all(|label| !label.contains("signet")),
+            "signet must not be a native backend label: {:?}",
+            switcher.labels()
+        );
+        assert!(Screen::from_link("signet").is_none());
+    }
+
+    #[test]
+    fn testnet5_addresses_use_tb() {
+        assert_eq!(address_hrp(Network::Testnet5), "tb");
+        assert_eq!(address_hrp(Network::Testnet4), "tb");
+        assert_eq!(address_hrp(Network::Testnet3), "tb");
+        assert_ne!(address_hrp(Network::Testnet5), "bc");
+    }
+
+    #[test]
+    fn xbt_addresses_use_bc() {
+        assert_eq!(address_hrp(Network::Xbt), "bc");
+        assert_eq!(address_hrp(Network::Mainnet), "bc");
+        assert_ne!(address_hrp(Network::Xbt), "tb");
+    }
+
+    #[test]
+    fn prefix_table_lists_testnet5_and_xbt() {
+        let switcher = NetworkSwitcher::new(Network::Mainnet);
+        let prefixes = switcher.prefixes();
+        assert!(
+            prefixes.contains(&"/testnet5/api"),
+            "native switcher missing /testnet5/api: {prefixes:?}"
+        );
+        assert!(
+            prefixes.contains(&"/xbt/api"),
+            "native switcher missing /xbt/api: {prefixes:?}"
+        );
+        let labels = switcher.labels();
+        assert!(
+            labels.contains(&"testnet5"),
+            "native switcher missing testnet5 label: {labels:?}"
+        );
+        assert!(
+            labels.contains(&"xbt"),
+            "native switcher missing xbt label: {labels:?}"
+        );
+        assert!(!signet_is_backend());
+        assert!(!is_backend_network("signet"));
+        assert!(
+            prefixes
+                .iter()
+                .all(|prefix| *prefix != SIGNET_PATH && !prefix.contains("signet")),
+            "signet must not be a native backend prefix: {prefixes:?}"
+        );
+        assert_eq!(api_prefix(Network::Testnet5), "/testnet5/api");
+        assert_eq!(api_prefix(Network::Xbt), "/xbt/api");
+        assert_eq!(network_label(Network::Testnet5), "testnet5");
+        assert_eq!(network_label(Network::Xbt), "xbt");
+        assert_eq!(address_hrp(Network::Testnet5), "tb");
+        assert_eq!(address_hrp(Network::Xbt), "bc");
+        assert_eq!(address_hrp(Network::Mainnet), "bc");
+        assert_eq!(address_hrp(Network::Testnet4), "tb");
+        let mut selected = NetworkSwitcher::new(Network::Testnet5);
+        assert_eq!(selected.selected(), Network::Testnet5);
+        assert_eq!(selected.api_root(), api_root(Network::Testnet5));
+        selected.select(Network::Xbt);
+        assert_eq!(selected.selected(), Network::Xbt);
+        assert_eq!(selected.api_root(), api_root(Network::Xbt));
+        assert!(
+            selected.api_root().ends_with("/xbt/api"),
+            "{}",
+            selected.api_root()
+        );
     }
 
     #[test]
@@ -6570,8 +6702,10 @@ mod tests {
         let steps = [
             (Network::Testnet3, "/testnet/api"),
             (Network::Testnet4, "/testnet4/api"),
+            (Network::Testnet5, "/testnet5/api"),
             (Network::Mutinynet, "/mutinynet/api"),
             (Network::Liquid, "/liquid/api"),
+            (Network::Xbt, "/xbt/api"),
         ];
         for (network, prefix) in steps {
             switcher.select(network);
@@ -6591,7 +6725,7 @@ mod tests {
         assert!(!is_backend_network("signet"));
         assert!(!is_backend_network("/signet"));
         assert!(!is_backend_network("/signet/api"));
-        assert_eq!(NetworkSwitcher::networks().len(), 5);
+        assert_eq!(NetworkSwitcher::networks().len(), 7);
         assert!(
             switcher
                 .prefixes()
@@ -6668,7 +6802,7 @@ mod tests {
         }
         assert!(Screen::from_link("signet").is_none());
         assert_eq!(Screen::from_link("mining"), Some(Screen::Mining));
-        assert_eq!(NetworkSwitcher::networks().len(), 5);
+        assert_eq!(NetworkSwitcher::networks().len(), 7);
         assert!(!signet_is_backend());
     }
 

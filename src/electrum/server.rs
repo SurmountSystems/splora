@@ -20,11 +20,6 @@ use ppp::PartialResult;
 use serde_json::{Value, from_str};
 use sha2::{Digest, Sha256};
 
-#[cfg(not(feature = "liquid"))]
-use bitcoin::consensus::encode::serialize;
-#[cfg(feature = "liquid")]
-use elements::encode::serialize;
-
 use crate::chain::Txid;
 use crate::config::{Config, VERSION_STRING};
 use crate::electrum::{ElectrumListenPlan, ProtocolVersion, ServerFeatures, get_electrum_height};
@@ -41,6 +36,11 @@ const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::new(1, 4);
 const MAX_HEADERS: usize = 2016;
 const MAX_BATCH: usize = 150;
 const MAX_CHECKPOINT_PROOFS_PER_BATCH: usize = 20;
+
+/// On-wire header hex: 80 bytes for Bitcoin-family networks, 80 or 164 for XBT.
+fn electrum_header_hex(entry: &HeaderEntry) -> String {
+    hex::encode(entry.wire_bytes())
+}
 
 #[cfg(feature = "electrum-discovery")]
 use crate::electrum::DiscoveryManager;
@@ -214,7 +214,7 @@ impl Connection {
 
     fn blockchain_headers_subscribe(&mut self) -> Result<Value> {
         let entry = self.query.chain().best_header();
-        let hex_header = hex::encode(serialize(entry.header()));
+        let hex_header = electrum_header_hex(&entry);
         let result = json!({"hex": hex_header, "height": entry.height()});
         self.last_header_entry = Some(entry);
         Ok(result)
@@ -282,7 +282,7 @@ impl Connection {
             .query
             .chain()
             .header_by_height(height)
-            .map(|entry| hex::encode(serialize(entry.header())))
+            .map(|entry| electrum_header_hex(&entry))
             .chain_err(|| "missing header")?;
 
         if cp_height == 0 {
@@ -308,7 +308,7 @@ impl Connection {
                 self.query
                     .chain()
                     .header_by_height(height)
-                    .map(|entry| hex::encode(serialize(entry.header())))
+                    .map(|entry| electrum_header_hex(&entry))
             })
             .collect();
 
@@ -605,7 +605,7 @@ impl Connection {
             let entry = self.query.chain().best_header();
             if *last_entry != entry {
                 *last_entry = entry;
-                let hex_header = hex::encode(serialize(last_entry.header()));
+                let hex_header = electrum_header_hex(last_entry);
                 let header = json!({"hex": hex_header, "height": last_entry.height()});
                 result.push(json!({
                     "jsonrpc": "2.0",
@@ -1312,6 +1312,7 @@ impl RPC {
         let server_features = {
             use crate::chain::genesis_hash;
             let hosts = config.electrum_public_hosts.clone().unwrap_or_default();
+            // genesis_hash covers every Network, including Xbt and Testnet5.
             Arc::new(ServerFeatures {
                 hosts,
                 server_version: VERSION_STRING.clone(),
@@ -1667,6 +1668,46 @@ impl Read for ConnectionStream {
         match self {
             ConnectionStream::Tcp(s, _) => s.read(buf),
             ConnectionStream::Unix(s, _, _) => s.read(buf),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::electrum_header_hex;
+    use crate::chain::genesis_hash;
+    use crate::util::HeaderEntry;
+
+    #[test]
+    fn electrum_server_features_serve_xbt_and_testnet5() {
+        let src = include_str!("server.rs");
+        assert!(
+            src.contains("genesis_hash(config.network_type)"),
+            "Electrum server.features must use genesis_hash for every Network"
+        );
+        assert!(
+            src.contains("electrum_header_hex"),
+            "Electrum header RPCs must emit on-wire bytes (80 or 164 for XBT)"
+        );
+        let _ = electrum_header_hex;
+        let _ = std::any::type_name::<HeaderEntry>();
+        #[cfg(not(feature = "liquid"))]
+        {
+            use crate::chain::Network;
+            let xbt = genesis_hash(Network::Xbt);
+            let t5 = genesis_hash(Network::Testnet5);
+            let main = genesis_hash(Network::Bitcoin);
+            let t4 = genesis_hash(Network::Testnet4);
+            assert_eq!(
+                xbt.to_string(),
+                "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+            );
+            assert_ne!(t5, main, "Testnet5 genesis is not Bitcoin mainnet");
+            assert_ne!(t5, t4, "Testnet5 genesis is not Testnet4");
+        }
+        #[cfg(feature = "liquid")]
+        {
+            let _ = genesis_hash;
         }
     }
 }

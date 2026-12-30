@@ -117,8 +117,10 @@ fn Switcher() -> impl IntoView {
         (Network::Mainnet, "mainnet"),
         (Network::Testnet3, "testnet3"),
         (Network::Testnet4, "testnet4"),
+        (Network::Testnet5, "testnet5"),
         (Network::Mutinynet, "mutinynet"),
         (Network::Liquid, "liquid"),
+        (Network::Xbt, "xbt"),
     ];
     view! {
         <nav>
@@ -400,8 +402,10 @@ fn search_network_name(network: Network) -> &'static str {
         Network::Mainnet => "mainnet",
         Network::Testnet3 => "testnet",
         Network::Testnet4 => "testnet4",
+        Network::Testnet5 => "testnet5",
         Network::Mutinynet => "signet",
         Network::Liquid => "liquid",
+        Network::Xbt => "xbt",
     }
 }
 
@@ -1277,23 +1281,11 @@ fn TransactionPage() -> impl IntoView {
             )
         }></div>
         <div inner_html=move || {
-            let name = match network.get() {
-                Network::Mainnet => "mainnet",
-                Network::Testnet3 => "testnet",
-                Network::Testnet4 => "testnet4",
-                Network::Mutinynet => "signet",
-                Network::Liquid => "liquid",
-            };
+            let name = search_network_name(network.get());
             poison_alert_markup(&body.get(), name)
         }></div>
         <div inner_html=move || {
-            let name = match network.get() {
-                Network::Mainnet => "mainnet",
-                Network::Testnet3 => "testnet",
-                Network::Testnet4 => "testnet4",
-                Network::Mutinynet => "signet",
-                Network::Liquid => "liquid",
-            };
+            let name = search_network_name(network.get());
             post_quantum_faq_markup(&body.get(), name)
         }></div>
         <div inner_html=move || {
@@ -1301,13 +1293,7 @@ fn TransactionPage() -> impl IntoView {
         }></div>
         <div inner_html=move || {
             let tx = body.get();
-            let name = match network.get() {
-                Network::Mainnet => "mainnet",
-                Network::Testnet3 => "testnet",
-                Network::Testnet4 => "testnet4",
-                Network::Mutinynet => "signet",
-                Network::Liquid => "liquid",
-            };
+            let name = search_network_name(network.get());
             let mut rows = rows_with_notices(
                 &transaction_fields_text(&tx),
                 &transaction_row_markup(&tx),
@@ -1601,7 +1587,7 @@ fn static_screen(route: &str, title: &str, copy: &str) -> impl IntoView + use<> 
 
 const FAQ_COPY: &str = "Splora reads public chain data from the indexer. The dashboard shows the chain tip, the block list, fee estimates, and the mempool summary. Open a block, a transaction, or an address to read that one object. Broadcast sends the raw transaction you paste. Test transactions send the raw transactions you paste. Splora cannot reverse a broadcast. This FAQ is compiled into the page. It does not call the indexer.";
 
-const REST_COPY: &str = "The explorer uses these indexer paths. GET /blocks/tip/hash, GET /blocks/tip/height, GET /blocks, GET /fee-estimates, and GET /mempool feed the dashboard. GET /block/:hash reads a block. GET /tx/:txid reads a transaction. GET /address/:script and GET /address/:script/txs read an address. GET /mempool/recent reads recent mempool transactions. POST /tx broadcasts one raw transaction. POST /txs/test submits test transactions. The browser prefixes the path with /api, /testnet/api, /testnet4/api, /mutinynet/api, or /liquid/api. This page is the reference. It does not call the indexer.";
+const REST_COPY: &str = "The explorer uses these indexer paths. GET /blocks/tip/hash, GET /blocks/tip/height, GET /blocks, GET /fee-estimates, and GET /mempool feed the dashboard. GET /block/:hash reads a block. GET /tx/:txid reads a transaction. GET /address/:script and GET /address/:script/txs read an address. GET /mempool/recent reads recent mempool transactions. POST /tx broadcasts one raw transaction. POST /txs/test submits test transactions. The browser prefixes the path with /api, /testnet/api, /testnet4/api, /testnet5/api, /mutinynet/api, /liquid/api, or /xbt/api. This page is the reference. It does not call the indexer.";
 
 const WEBSOCKET_COPY: &str = "The indexer serves a websocket at /api/v1/ws. This page does not open that socket. It does not subscribe to new blocks. The text is compiled into the page.";
 

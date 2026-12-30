@@ -289,6 +289,14 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub fn switcher_labels() -> [&'static str; 5] {
-    ["mainnet", "testnet3", "testnet4", "mutinynet", "liquid"]
+pub fn switcher_labels() -> [&'static str; 7] {
+    [
+        "mainnet",
+        "testnet3",
+        "testnet4",
+        "testnet5",
+        "mutinynet",
+        "liquid",
+        "xbt",
+    ]
 }

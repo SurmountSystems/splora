@@ -42,6 +42,39 @@ fn docs_view_text_contains_blocks_and_tx() {
 }
 
 #[test]
+fn docs_view_text_lists_testnet5_and_xbt_prefixes() {
+    let text = splora_web::docs_view_text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.contains(&"/testnet5"),
+        "docs view text must list the /testnet5 prefix on its own line: {text}"
+    );
+    assert!(
+        lines.contains(&"/xbt"),
+        "docs view text must list the /xbt prefix on its own line: {text}"
+    );
+    assert!(
+        lines.contains(&"/testnet"),
+        "docs view text must keep the /testnet prefix: {text}"
+    );
+    assert!(
+        lines.contains(&"/testnet4"),
+        "docs view text must keep the /testnet4 prefix: {text}"
+    );
+    assert!(
+        lines.iter().any(
+            |line| *line == "/signet is HTTP 307 to /mutinynet, not a sixth chain."
+                || line.contains("HTTP 307 to /mutinynet")
+        ),
+        "docs view text must keep signet as HTTP 307 to /mutinynet: {text}"
+    );
+    assert!(
+        !lines.contains(&"/signet"),
+        "docs view text must not list /signet as a backend prefix: {text}"
+    );
+}
+
+#[test]
 fn view_source_contains_docs_href() {
     let source = include_str!("../src/views.rs");
     assert!(

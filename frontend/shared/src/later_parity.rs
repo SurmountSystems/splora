@@ -751,6 +751,36 @@ pub fn testnet4_base_module_skip() {
     assert_base_module_skip("testnet4");
 }
 
+/// Testnet5 `loads the pools screen`.
+pub fn testnet5_pools_screen() {
+    assert_pools_screen_active();
+}
+
+/// Testnet5 `loads the graphs screen`.
+pub fn testnet5_graphs_screen() {
+    assert_graphs_screen_active();
+}
+
+/// Testnet5 BASE_MODULE skip.
+pub fn testnet5_base_module_skip() {
+    assert_base_module_skip("testnet5");
+}
+
+/// Xbt `loads the pools screen`.
+pub fn xbt_pools_screen() {
+    assert_pools_screen_active();
+}
+
+/// Xbt `loads the graphs screen`.
+pub fn xbt_graphs_screen() {
+    assert_graphs_screen_active();
+}
+
+/// Xbt BASE_MODULE skip.
+pub fn xbt_base_module_skip() {
+    assert_base_module_skip("xbt");
+}
+
 /// ChannelBoxComponent `should create`. LND REST graph plus channel-box INode.
 pub fn lightning_channel_box() {
     let graph = crate::parse_lightning_graph(LND_GRAPH).expect("lnd_graph");

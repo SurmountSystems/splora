@@ -75,9 +75,13 @@ pub enum Network {
     #[cfg(not(feature = "liquid"))]
     Testnet4,
     #[cfg(not(feature = "liquid"))]
+    Testnet5,
+    #[cfg(not(feature = "liquid"))]
     Regtest,
     #[cfg(not(feature = "liquid"))]
     Signet,
+    #[cfg(not(feature = "liquid"))]
+    Xbt,
 
     #[cfg(feature = "liquid")]
     Liquid,
@@ -100,11 +104,21 @@ pub const LIQUID_TESTNET_PARAMS: address::AddressParams = address::AddressParams
 #[cfg(not(feature = "liquid"))]
 const TESTNET4_MAGIC: u32 = 0x283f161c;
 
+/// Magic for testnet5, BIP 95 v1.0.0 wire bytes 46 49 56 45 (LE u32 0x45564946, ASCII "FIVE").
+#[cfg(not(feature = "liquid"))]
+const TESTNET5_MAGIC: u32 = 0x45564946;
+
+/// Frozen XBT magic. Same bytes as Bitcoin mainnet.
+#[cfg(not(feature = "liquid"))]
+const XBT_MAGIC: u32 = u32::from_le_bytes([0xf9, 0xbe, 0xb4, 0xd9]);
+
 impl Network {
     #[cfg(not(feature = "liquid"))]
     pub fn magic(self) -> u32 {
         match self {
             Self::Testnet4 => TESTNET4_MAGIC,
+            Self::Testnet5 => TESTNET5_MAGIC,
+            Self::Xbt => XBT_MAGIC,
             _ => {
                 let magic = BNetwork::from(self).magic();
                 u32::from_le_bytes(magic.to_bytes())
@@ -163,8 +177,10 @@ impl Network {
             "mainnet".to_string(),
             "testnet".to_string(),
             "testnet4".to_string(),
+            "testnet5".to_string(),
             "regtest".to_string(),
             "signet".to_string(),
+            "xbt".to_string(),
         ];
 
         #[cfg(feature = "liquid")]
@@ -193,18 +209,28 @@ pub fn bitcoin_genesis_hash(network: Network) -> bitcoin::BlockHash {
             "00000000da84f2bafbbc53dee25a72ae507ff4914b867c565be350b0da8bf043"
         )
         .unwrap();
+        static ref TESTNET5_GENESIS: bitcoin::BlockHash = bitcoin::BlockHash::from_str(
+            "00000000000008c1637e7d3252dc1c333d4546fd6fff6a474b200d674a91d497"
+        )
+        .unwrap();
         static ref REGTEST_GENESIS: bitcoin::BlockHash =
             genesis_block(BNetwork::Regtest).block_hash();
         static ref SIGNET_GENESIS: bitcoin::BlockHash =
             genesis_block(BNetwork::Signet).block_hash();
+        static ref XBT_GENESIS: bitcoin::BlockHash = bitcoin::BlockHash::from_str(
+            "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+        )
+        .unwrap();
     }
     #[cfg(not(feature = "liquid"))]
     match network {
         Network::Bitcoin => *BITCOIN_GENESIS,
         Network::Testnet => *TESTNET_GENESIS,
         Network::Testnet4 => *TESTNET4_GENESIS,
+        Network::Testnet5 => *TESTNET5_GENESIS,
         Network::Regtest => *REGTEST_GENESIS,
         Network::Signet => *SIGNET_GENESIS,
+        Network::Xbt => *XBT_GENESIS,
     }
     #[cfg(feature = "liquid")]
     match network {
@@ -246,9 +272,13 @@ impl From<&str> for Network {
             #[cfg(not(feature = "liquid"))]
             "testnet4" => Network::Testnet4,
             #[cfg(not(feature = "liquid"))]
+            "testnet5" => Network::Testnet5,
+            #[cfg(not(feature = "liquid"))]
             "regtest" => Network::Regtest,
             #[cfg(not(feature = "liquid"))]
             "signet" => Network::Signet,
+            #[cfg(not(feature = "liquid"))]
+            "xbt" => Network::Xbt,
 
             #[cfg(feature = "liquid")]
             "liquid" => Network::Liquid,
@@ -269,8 +299,10 @@ impl From<Network> for BNetwork {
             Network::Bitcoin => BNetwork::Bitcoin,
             Network::Testnet => BNetwork::Testnet,
             Network::Testnet4 => BNetwork::Testnet4,
+            Network::Testnet5 => BNetwork::Testnet4,
             Network::Regtest => BNetwork::Regtest,
             Network::Signet => BNetwork::Signet,
+            Network::Xbt => BNetwork::Bitcoin,
         }
     }
 }
@@ -306,6 +338,158 @@ mod tests {
         {
             assert!(!Network::names().iter().any(|n| n == "testnet4"));
             assert!(!Network::names().iter().any(|n| n == "mutinynet"));
+        }
+    }
+
+    #[test]
+    fn names_includes_testnet5() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            assert!(
+                Network::names().iter().any(|n| n == "testnet5"),
+                "Network::names() must list testnet5 for --network help"
+            );
+            assert_eq!(Network::from("testnet5"), Network::Testnet5);
+        }
+        #[cfg(feature = "liquid")]
+        {
+            assert!(!Network::names().iter().any(|n| n == "testnet5"));
+        }
+    }
+
+    #[test]
+    fn names_includes_xbt() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            assert!(
+                Network::names().iter().any(|n| n == "xbt"),
+                "Network::names() must list xbt for --network help"
+            );
+            assert_eq!(Network::from("xbt"), Network::Xbt);
+        }
+        #[cfg(feature = "liquid")]
+        {
+            assert!(!Network::names().iter().any(|n| n == "xbt"));
+        }
+    }
+
+    #[test]
+    fn testnet5_magic_is_0x45564946() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            assert_eq!(Network::Testnet5.magic(), 0x45564946);
+            assert_eq!(
+                Network::Testnet5.magic().to_le_bytes(),
+                [0x46, 0x49, 0x56, 0x45],
+                "BIP 95 v1.0.0 magic wire bytes FIVE"
+            );
+        }
+    }
+
+    #[test]
+    fn testnet5_genesis_hash_matches_bip95_v1_0_0() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            assert_eq!(
+                super::genesis_hash(Network::Testnet5).to_string(),
+                "00000000000008c1637e7d3252dc1c333d4546fd6fff6a474b200d674a91d497"
+            );
+        }
+    }
+
+    #[test]
+    fn testnet5_addresses_use_bnetwork_testnet4() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            use bitcoin::hashes::Hash;
+            use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
+
+            let b = super::BNetwork::from(Network::Testnet5);
+            assert_eq!(b, super::BNetwork::Testnet4);
+
+            let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
+            let p2pkh_s = p2pkh.to_string();
+            assert!(
+                p2pkh_s.starts_with('m') || p2pkh_s.starts_with('n'),
+                "testnet5 p2pkh must use base58 version 111, got {p2pkh_s}"
+            );
+
+            let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
+            let p2sh_s = p2sh.to_string();
+            assert!(
+                p2sh_s.starts_with('2'),
+                "testnet5 p2sh must use base58 version 196, got {p2sh_s}"
+            );
+
+            let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
+            let bech = Address::from_witness_program(wp, b);
+            let bech_s = bech.to_string();
+            assert!(
+                bech_s.starts_with("tb1"),
+                "testnet5 bech32 must use hrp tb, got {bech_s}"
+            );
+        }
+    }
+
+    #[test]
+    fn xbt_addresses_use_bnetwork_bitcoin() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            use bitcoin::hashes::Hash;
+            use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
+
+            let b = super::BNetwork::from(Network::Xbt);
+            assert_eq!(b, super::BNetwork::Bitcoin);
+
+            let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
+            let p2pkh_s = p2pkh.to_string();
+            assert!(
+                p2pkh_s.starts_with('1'),
+                "xbt p2pkh must use base58 version 0, got {p2pkh_s}"
+            );
+
+            let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
+            let p2sh_s = p2sh.to_string();
+            assert!(
+                p2sh_s.starts_with('3'),
+                "xbt p2sh must use base58 version 5, got {p2sh_s}"
+            );
+
+            let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
+            let bech = Address::from_witness_program(wp, b);
+            let bech_s = bech.to_string();
+            assert!(
+                bech_s.starts_with("bc1"),
+                "xbt bech32 must use hrp bc, got {bech_s}"
+            );
+
+            assert_eq!(Network::Xbt.magic().to_le_bytes(), [0xf9, 0xbe, 0xb4, 0xd9]);
+            assert_eq!(
+                super::genesis_hash(Network::Xbt).to_string(),
+                "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+            );
+        }
+    }
+
+    #[test]
+    fn bnetwork_from_does_not_yield_testnet5() {
+        #[cfg(not(feature = "liquid"))]
+        {
+            use super::BNetwork;
+            for b in [
+                BNetwork::Bitcoin,
+                BNetwork::Testnet,
+                BNetwork::Testnet4,
+                BNetwork::Regtest,
+                BNetwork::Signet,
+            ] {
+                let n = Network::from(b);
+                assert_ne!(n, Network::Testnet5);
+                assert_ne!(n, Network::Xbt);
+            }
+            assert_eq!(Network::from(BNetwork::Testnet4), Network::Testnet4);
+            assert_eq!(Network::from(BNetwork::Bitcoin), Network::Bitcoin);
+            assert_eq!(BNetwork::from(Network::Xbt), BNetwork::Bitcoin);
         }
     }
 }

@@ -4293,10 +4293,12 @@ pub fn block_details_markup(block_json: &str, open: bool) -> String {
     )
 }
 
-/// Eighty-byte `GET /block/:hash/header` hex beside the Block Header Hex label.
-/// A missing, failed, or short body leaves the link row unchanged.
+/// `GET /block/:hash/header` hex beside the Block Header Hex label.
+/// 80-byte Bitcoin headers stay 160 hex characters. 164-byte XBT headers
+/// (80 + 84 extra) stay 328 hex characters. A missing, failed, or other-length
+/// body leaves the link row unchanged.
 pub fn block_header_hex_markup(details: &str, header_body: &str) -> String {
-    let Some(hex) = eighty_byte_header_hex(header_body) else {
+    let Some(hex) = header_hex_digits(header_body) else {
         return details.to_string();
     };
     let needle = "<td>Block Header Hex</td>";
@@ -4317,10 +4319,10 @@ pub fn block_header_hex_markup(details: &str, header_body: &str) -> String {
     out
 }
 
-/// Notice for a failed header body. An 80-byte header is painted on the details row instead.
+/// Notice for a failed header body. An 80-byte or 164-byte header is painted on the details row instead.
 /// A shorter hex body also paints `block header` plus that hex, the same line the native screen shows.
 pub fn block_header_aside_markup(body: &str) -> String {
-    if eighty_byte_header_hex(body).is_some() {
+    if header_hex_digits(body).is_some() {
         return String::new();
     }
     let raw = indexed_bytes_markup(body, "block-header");
@@ -4335,10 +4337,11 @@ pub fn block_header_aside_markup(body: &str) -> String {
     }
 }
 
-fn eighty_byte_header_hex(body: &str) -> Option<String> {
+fn header_hex_digits(body: &str) -> Option<String> {
     let text = splora_frontend_shared::parse_block_header(body).ok()?;
     let text = text.to_ascii_lowercase();
-    if text.len() == 160
+    // 160 hex chars = 80-byte Bitcoin. 328 hex chars = 164-byte XBT (80 + 84 extra).
+    if matches!(text.len(), 160 | 328)
         && text
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
@@ -4351,7 +4354,49 @@ fn eighty_byte_header_hex(body: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::rows_with_notices;
+    use super::{block_details_markup, block_header_hex_markup, rows_with_notices};
+    use splora_api::Network;
+
+    /// Knots `src/test/data/block_header_v2.json` profile 0. 164 bytes = 80 + 84 extra.
+    const XBT_HEADER_HEX: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+
+    fn header_details() -> String {
+        block_details_markup(
+            r#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","height":2,"version":1,"timestamp":1700000000,"tx_count":1,"size":100,"weight":400,"merkle_root":"merkle-root","previousblockhash":null,"mediantime":1699990000,"nonce":9,"bits":386547056,"difficulty":1}"#,
+            true,
+        )
+    }
+
+    #[test]
+    fn web_rows_xbt_header_is_164_bytes() {
+        assert_eq!(Network::Xbt.api_prefix(), "/xbt/api");
+        assert_eq!(XBT_HEADER_HEX.len(), 328);
+        assert_eq!(XBT_HEADER_HEX.len() / 2, 80 + 84);
+        let markup = block_header_hex_markup(&header_details(), XBT_HEADER_HEX);
+        assert!(
+            markup.contains(&format!(
+                "<td class=\"block-header-hex\">{XBT_HEADER_HEX}</td>"
+            )),
+            "{markup}"
+        );
+    }
+
+    #[test]
+    fn web_rows_bitcoin_header_stays_80_bytes() {
+        assert_eq!(Network::Testnet5.api_prefix(), "/testnet5/api");
+        let hex = "0123456789abcdef".repeat(10);
+        assert_eq!(hex.len(), 160);
+        assert_eq!(hex.len() / 2, 80);
+        let markup = block_header_hex_markup(&header_details(), &hex);
+        assert!(
+            markup.contains(&format!("<td class=\"block-header-hex\">{hex}</td>")),
+            "{markup}"
+        );
+        assert!(
+            !markup.contains(&format!("{hex}00")),
+            "80-byte Bitcoin header must not be padded: {markup}"
+        );
+    }
 
     #[test]
     fn notices_do_not_keep_the_flat_sentence() {

@@ -346,6 +346,7 @@ pub fn ureq_client(network: Network) -> ExplorerClient<UreqExplorer> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use splora_api::{signet_is_backend, signet_redirect};
     use std::collections::BTreeMap;
 
     struct MapExplorer {
@@ -406,6 +407,104 @@ mod tests {
             testnet_client.mempool_url(),
             "https://splora.surmount.systems/testnet4/api/mempool/recent"
         );
+    }
+
+    #[test]
+    fn fake_client_uses_testnet5_and_xbt_urls() {
+        let testnet5 = "https://splora.surmount.systems/testnet5/api/blocks/tip/height";
+        let xbt = "https://splora.surmount.systems/xbt/api/blocks/tip/height";
+        let testnet5_hash = "https://splora.surmount.systems/testnet5/api/blocks/tip/hash";
+        let xbt_hash = "https://splora.surmount.systems/xbt/api/blocks/tip/hash";
+        let map = BTreeMap::from([
+            (testnet5.to_string(), "5".to_string()),
+            (xbt.to_string(), "6".to_string()),
+            (testnet5_hash.to_string(), "t5hash".to_string()),
+            (xbt_hash.to_string(), "xbthash".to_string()),
+        ]);
+        let testnet5_client =
+            ExplorerClient::new(Network::Testnet5, MapExplorer { map: map.clone() });
+        assert_eq!(testnet5_client.network(), Network::Testnet5);
+        assert_eq!(
+            testnet5_client.root(),
+            "https://splora.surmount.systems/testnet5/api"
+        );
+        assert_eq!(testnet5_client.tip_url(), testnet5);
+        assert_eq!(testnet5_client.tip_hash_url(), testnet5_hash);
+        assert_eq!(testnet5_client.tip_height().expect("testnet5"), "5");
+        assert_eq!(
+            testnet5_client.address_url("tb1qexample").expect("address"),
+            "https://splora.surmount.systems/testnet5/api/address/tb1qexample"
+        );
+        assert!(
+            testnet5_client
+                .address_url("tb1qexample")
+                .expect("address")
+                .contains("/testnet5/api/address/tb1")
+        );
+
+        let mut xbt_client = ExplorerClient::new(Network::Testnet5, MapExplorer { map });
+        xbt_client.set_network(Network::Xbt);
+        assert_eq!(xbt_client.network(), Network::Xbt);
+        assert_eq!(xbt_client.root(), "https://splora.surmount.systems/xbt/api");
+        assert_eq!(xbt_client.tip_url(), xbt);
+        assert_eq!(xbt_client.tip_hash_url(), xbt_hash);
+        assert_eq!(xbt_client.tip_height().expect("xbt"), "6");
+        assert_eq!(
+            xbt_client.address_url("bc1qexample").expect("address"),
+            "https://splora.surmount.systems/xbt/api/address/bc1qexample"
+        );
+        assert!(
+            xbt_client
+                .address_url("bc1qexample")
+                .expect("address")
+                .contains("/xbt/api/address/bc1")
+        );
+        assert!(!signet_is_backend());
+        assert_eq!(signet_redirect(), (307, "/mutinynet"));
+    }
+
+    #[test]
+    fn api_uses_network_testnet5_and_xbt() {
+        let testnet5 = ExplorerClient::new(
+            Network::Testnet5,
+            MapExplorer {
+                map: BTreeMap::new(),
+            },
+        );
+        assert_eq!(testnet5.network(), Network::Testnet5);
+        assert_eq!(
+            testnet5.root(),
+            "https://splora.surmount.systems/testnet5/api"
+        );
+        assert_eq!(
+            testnet5.tip_url(),
+            "https://splora.surmount.systems/testnet5/api/blocks/tip/height"
+        );
+        assert_eq!(
+            testnet5
+                .address_url("tb1qexample")
+                .expect("testnet5 address"),
+            "https://splora.surmount.systems/testnet5/api/address/tb1qexample"
+        );
+
+        let xbt = ExplorerClient::new(
+            Network::Xbt,
+            MapExplorer {
+                map: BTreeMap::new(),
+            },
+        );
+        assert_eq!(xbt.network(), Network::Xbt);
+        assert_eq!(xbt.root(), "https://splora.surmount.systems/xbt/api");
+        assert_eq!(
+            xbt.tip_url(),
+            "https://splora.surmount.systems/xbt/api/blocks/tip/height"
+        );
+        assert_eq!(
+            xbt.address_url("bc1qexample").expect("xbt address"),
+            "https://splora.surmount.systems/xbt/api/address/bc1qexample"
+        );
+        assert!(!signet_is_backend());
+        assert_eq!(signet_redirect(), (307, "/mutinynet"));
     }
 
     const BANNED_URL_PARTS: &[&str] = &[

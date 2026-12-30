@@ -13,6 +13,12 @@
 # option. pkgs.secp256k1 stays in buildInputs. There is no honest
 # system-leveldb switch; cmake/leveldb.cmake still vendors the tarball
 # subtree. Wallet is off, so no BDB/SQLite.
+#
+# CPU flags match surmount-server modules/mail-host-cpu.nix:
+# env.NIX_CFLAGS_COMPILE and env.NIX_CXXFLAGS_COMPILE. Inherit
+# stdenv.hostPlatform.gcc.arch when set. Default x86-64 is
+# -march=x86-64-v3. Forbids -march=native. aarch64-linux gets no x86
+# flags. Overlay callPackage supplies the consuming host gcc.arch.
 {
   lib,
   stdenv,
@@ -29,6 +35,23 @@
   secp256k1,
 }:
 
+let
+  gccArch = stdenv.hostPlatform.gcc.arch or null;
+
+  # Same NIX_CFLAGS_COMPILE / NIX_CXXFLAGS_COMPILE prefix as
+  # mail-host-cpu.nix. Named ISA baseline only.
+  nixCflagsCompile =
+    if gccArch != null && lib.hasInfix "native" gccArch then
+      throw "nix/bitcoind.nix forbids -march=native; set stdenv.hostPlatform.gcc.arch to a named baseline such as x86-64-v3"
+    else if stdenv.hostPlatform.isAarch64 then
+      ""
+    else if gccArch != null && gccArch != "" then
+      "-march=${gccArch}"
+    else if stdenv.hostPlatform.isx86_64 then
+      "-march=x86-64-v3"
+    else
+      "";
+in
 stdenv.mkDerivation (finalAttrs: {
   pname = "bitcoind";
   version = "32.2";
@@ -68,6 +91,18 @@ stdenv.mkDerivation (finalAttrs: {
     (lib.cmakeBool "ENABLE_IPC" false)
     (lib.cmakeBool "WITH_SYSTEM_LIBSECP256K1" true)
   ];
+
+  env = {
+    NIX_CFLAGS_COMPILE = nixCflagsCompile;
+    NIX_CXXFLAGS_COMPILE = nixCflagsCompile;
+  };
+
+  # cmake -L does not print compiler flags. Cached builds have no
+  # nix log. These tagged lines survive in -L output after a rebuild.
+  preConfigure = ''
+    echo "SPLORA_BITCOIND_NIX_CFLAGS_COMPILE=''${NIX_CFLAGS_COMPILE}"
+    echo "SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE=''${NIX_CXXFLAGS_COMPILE}"
+  '';
 
   doCheck = false;
 

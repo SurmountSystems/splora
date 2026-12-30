@@ -29,10 +29,12 @@ pub fn docs_screen_text() -> String {
         "Indexer routes. This screen is local text. It has no private-key field.",
         "Prefixes",
         "/",
+        "/testnet5",
         "/testnet",
         "/testnet4",
         "/mutinynet",
         "/liquid",
+        "/xbt",
         "/signet is HTTP 307 to /mutinynet, not a sixth chain.",
         "Routes",
         "GET /api/v1/ws",
@@ -133,6 +135,64 @@ mod tests {
         assert!(
             text.contains("HTTP 307"),
             "docs screen text missing HTTP 307: {text}"
+        );
+    }
+
+    #[test]
+    fn docs_screen_text_lists_testnet5_and_xbt_prefixes() {
+        let text = docs_screen_text();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(
+            lines.contains(&"/testnet5"),
+            "docs screen text must list the /testnet5 prefix on its own line: {text}"
+        );
+        assert!(
+            lines.contains(&"/xbt"),
+            "docs screen text must list the /xbt prefix on its own line: {text}"
+        );
+        let testnet5_at = lines
+            .iter()
+            .position(|line| *line == "/testnet5")
+            .expect("/testnet5");
+        let testnet_at = lines
+            .iter()
+            .position(|line| *line == "/testnet")
+            .expect("/testnet");
+        assert!(
+            testnet5_at < testnet_at,
+            "docs must list /testnet5 before /testnet: {text}"
+        );
+        assert!(
+            lines.iter().any(|line| *line
+                == "/signet is HTTP 307 to /mutinynet, not a sixth chain."
+                || line.contains("HTTP 307 to /mutinynet")),
+            "docs screen text must keep signet as HTTP 307 to /mutinynet: {text}"
+        );
+        assert!(
+            !lines.contains(&"/signet"),
+            "docs screen text must not list /signet as a native backend prefix: {text}"
+        );
+    }
+
+    #[test]
+    fn docs_screen_lists_testnet5_and_xbt() {
+        let text = docs_screen_text();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(
+            lines.contains(&"/testnet5"),
+            "docs screen must list explorer prefix /testnet5: {text}"
+        );
+        assert!(
+            lines.contains(&"/xbt"),
+            "docs screen must list explorer prefix /xbt: {text}"
+        );
+        assert!(
+            text.contains("HTTP 307 to /mutinynet"),
+            "docs screen must keep signet as HTTP 307 to /mutinynet: {text}"
+        );
+        assert!(
+            !lines.contains(&"/signet"),
+            "docs screen must not treat /signet as a native backend: {text}"
         );
     }
 }

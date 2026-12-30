@@ -243,6 +243,36 @@ fn testnet4_base_module_skip() {
 }
 
 #[test]
+fn testnet5_pools_screen() {
+    splora_frontend_shared::testnet5_pools_screen();
+}
+
+#[test]
+fn testnet5_graphs_screen() {
+    splora_frontend_shared::testnet5_graphs_screen();
+}
+
+#[test]
+fn testnet5_base_module_skip() {
+    splora_frontend_shared::testnet5_base_module_skip();
+}
+
+#[test]
+fn xbt_pools_screen() {
+    splora_frontend_shared::xbt_pools_screen();
+}
+
+#[test]
+fn xbt_graphs_screen() {
+    splora_frontend_shared::xbt_graphs_screen();
+}
+
+#[test]
+fn xbt_base_module_skip() {
+    splora_frontend_shared::xbt_base_module_skip();
+}
+
+#[test]
 fn lightning_channel_box() {
     splora_frontend_shared::lightning_channel_box();
 }

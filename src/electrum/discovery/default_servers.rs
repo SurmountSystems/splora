@@ -443,7 +443,101 @@ pub fn add_default_servers(discovery: &DiscoveryManager, network: Network) {
                 )
                 .ok();
         }
+        #[cfg(not(feature = "liquid"))]
+        Network::Xbt => {
+            for (host, services) in xbt_default_servers() {
+                discovery.add_default_server(host, services).ok();
+            }
+        }
 
         _ => (),
+    }
+}
+
+/// XBT Electrum peers. Distinct from Bitcoin mainnet (P2P 8333, Electrum 50001).
+/// XBT P2P is 8334; Electrum is 50006.
+#[cfg(not(feature = "liquid"))]
+pub fn xbt_default_servers() -> Vec<(String, Vec<Service>)> {
+    vec![(
+        "xbt.electrum.example".into(),
+        vec![Service::Tcp(50006), Service::Ssl(50006)],
+    )]
+}
+
+#[cfg(all(test, not(feature = "liquid")))]
+mod tests {
+    use super::*;
+    use crate::config::{XBT_ELECTRUM_PORT, XBT_P2P_PORT};
+    use std::collections::HashSet;
+
+    const BITCOIN_P2P_PORT: u16 = 8333;
+    const BITCOIN_ELECTRUM_TCP: u16 = 50001;
+
+    #[test]
+    fn electrum_discovery_lists_xbt_without_mainnet_collision() {
+        let xbt = xbt_default_servers();
+        assert!(
+            !xbt.is_empty(),
+            "XBT must be listed in Electrum discovery default servers"
+        );
+
+        let mut hosts = HashSet::new();
+        let mut electrum_ports = HashSet::new();
+        for (host, services) in &xbt {
+            assert!(
+                hosts.insert(host.clone()),
+                "duplicate XBT discovery host {host}"
+            );
+            for service in services {
+                match service {
+                    Service::Tcp(port) | Service::Ssl(port) => {
+                        electrum_ports.insert(*port);
+                    }
+                }
+            }
+        }
+
+        assert_eq!(XBT_ELECTRUM_PORT, 50006);
+        assert_eq!(XBT_P2P_PORT, 8334);
+        assert_ne!(XBT_P2P_PORT, BITCOIN_P2P_PORT);
+        assert_ne!(XBT_ELECTRUM_PORT, BITCOIN_ELECTRUM_TCP);
+        assert!(
+            electrum_ports.contains(&XBT_ELECTRUM_PORT),
+            "XBT Electrum identity must use port {XBT_ELECTRUM_PORT}, got {electrum_ports:?}"
+        );
+        assert!(
+            !electrum_ports.contains(&BITCOIN_ELECTRUM_TCP),
+            "XBT must not share Bitcoin mainnet Electrum TCP {BITCOIN_ELECTRUM_TCP}"
+        );
+
+        let src = include_str!("default_servers.rs");
+        let bitcoin_arm = src
+            .split("Network::Bitcoin =>")
+            .nth(1)
+            .and_then(|rest| rest.split("Network::").next())
+            .expect("Bitcoin default-server arm");
+        assert!(
+            bitcoin_arm.contains("50001"),
+            "Bitcoin mainnet Electrum identity stays on 50001"
+        );
+        for host in &hosts {
+            assert!(
+                !bitcoin_arm.contains(host.as_str()),
+                "XBT host {host} collides with Bitcoin mainnet Electrum identity"
+            );
+        }
+        assert!(
+            src.contains("Network::Xbt =>"),
+            "add_default_servers must register Network::Xbt peers"
+        );
+        let xbt_arm = src
+            .split("Network::Xbt =>")
+            .nth(1)
+            .and_then(|rest| rest.split("Network::").next())
+            .expect("XBT default-server arm");
+        assert!(
+            xbt_arm.contains("xbt_default_servers") || xbt_arm.contains("50006"),
+            "XBT arm must list Electrum 50006 peers"
+        );
     }
 }

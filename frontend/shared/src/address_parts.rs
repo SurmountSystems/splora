@@ -358,8 +358,8 @@ fn bech32_prefix_discount(network: &str) -> Option<f64> {
         network
     };
     let hrp_len = match network {
-        "mainnet" => 3,
-        "testnet" | "testnet4" | "signet" => 3,
+        "mainnet" | "xbt" => 3,
+        "testnet" | "testnet4" | "testnet5" | "signet" | "mutinynet" => 3,
         "regtest" => 5,
         "liquid" => 3,
         "liquidtestnet" => 4,

@@ -163,6 +163,8 @@ pub use later_parity::{
     mining_pool_from_blocks, mining_pool_from_dashboard, pagination_3_pages_mobile,
     pagination_5_pages_desktop, rbf_desktop, signet_base_module_skip, signet_graphs_screen,
     signet_pools_screen, testnet4_base_module_skip, testnet4_graphs_screen, testnet4_pools_screen,
+    testnet5_base_module_skip, testnet5_graphs_screen, testnet5_pools_screen, xbt_base_module_skip,
+    xbt_graphs_screen, xbt_pools_screen,
 };
 #[cfg(not(test))]
 pub use latest_adjustments::shows_the_latest_adjustments;

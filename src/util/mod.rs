@@ -10,6 +10,10 @@ pub mod fees;
 pub use self::block::{
     BlockHeaderMeta, BlockId, BlockMeta, BlockStatus, HeaderEntry, HeaderList, header_time_rfc3339,
 };
+#[cfg(not(feature = "liquid"))]
+pub use self::block::{
+    decode_indexed_block, decode_indexed_header, header_hash_with_extra, wire_header_bytes,
+};
 pub use self::fees::get_tx_fee;
 pub use self::script::{
     IsProvablyUnspendable, ScriptToAddr, ScriptToAsm, SegwitDetection, get_innerscripts,

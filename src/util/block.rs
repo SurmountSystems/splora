@@ -1,9 +1,19 @@
 #[cfg(not(feature = "liquid"))]
+use bitcoin::consensus::encode::{Decodable, deserialize, serialize};
+#[cfg(not(feature = "liquid"))]
 use bitcoin::hashes::Hash;
+#[cfg(feature = "liquid")]
+use elements::encode::serialize;
 
+#[cfg(not(feature = "liquid"))]
+use crate::chain::{Block, Network, Transaction};
 use crate::chain::{BlockHash, BlockHeader};
 use crate::errors::*;
 use crate::new_index::BlockEntry;
+#[cfg(not(feature = "liquid"))]
+use crate::xbt_header::{
+    XBT_EXTRA_BYTES, XBT_HEADER_LEN, XBT_VERSION_BIT, decode_header, header_hash,
+};
 
 use jiff::Timestamp;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -15,6 +25,104 @@ use std::iter::FromIterator;
 use std::slice;
 
 pub(crate) use crate::util::pool::BlockPool;
+
+/// Extra 84 bytes after the 80-byte prefix of an XBT v2 header.
+#[cfg(not(feature = "liquid"))]
+pub type XbtExtra = [u8; XBT_EXTRA_BYTES];
+
+/// Decode an 80-byte Bitcoin header, or an 80/164-byte XBT header.
+#[cfg(not(feature = "liquid"))]
+pub fn decode_indexed_header(
+    network: Network,
+    bytes: &[u8],
+) -> Result<(BlockHeader, Option<XbtExtra>)> {
+    if network != Network::Xbt {
+        let header: BlockHeader = deserialize(bytes).chain_err(|| "failed to parse BlockHeader")?;
+        return Ok((header, None));
+    }
+    let xbt = decode_header(bytes).map_err(|e| format!("xbt header decode: {e}"))?;
+    let extra = if bytes.len() == XBT_HEADER_LEN {
+        let mut extra = [0u8; XBT_EXTRA_BYTES];
+        extra.copy_from_slice(&bytes[80..XBT_HEADER_LEN]);
+        Some(extra)
+    } else {
+        None
+    };
+    let version = if xbt.header_v2 {
+        bitcoin::block::Version::from_consensus(
+            (xbt.version.to_consensus() as u32 | XBT_VERSION_BIT) as i32,
+        )
+    } else {
+        xbt.version
+    };
+    Ok((
+        BlockHeader {
+            version,
+            prev_blockhash: xbt.prev_blockhash,
+            merkle_root: xbt.merkle_root,
+            time: xbt.time,
+            bits: xbt.bits,
+            nonce: xbt.nonce,
+        },
+        extra,
+    ))
+}
+
+/// Reconstruct on-wire header bytes (80 or 164) from a stored prefix + extra.
+#[cfg(not(feature = "liquid"))]
+pub fn wire_header_bytes(header: &BlockHeader, extra: Option<&XbtExtra>) -> Vec<u8> {
+    let mut prefix = serialize(header);
+    if let Some(extra) = extra {
+        // decode_header stores logical time; the wire nTime may apply time_offset.
+        const FLAG_USE_TIME_OFFSET: u8 = 4;
+        if extra[30] & FLAG_USE_TIME_OFFSET != 0 {
+            let time_offset = u32::from_le_bytes(extra[24..28].try_into().expect("time_offset"));
+            let wire_time = header.time.wrapping_sub(time_offset);
+            prefix[68..72].copy_from_slice(&wire_time.to_le_bytes());
+        }
+        prefix.extend_from_slice(extra);
+    }
+    prefix
+}
+
+/// Hash a header the way the chain does: SHA256d, or XBT BLAKE2b when extra is present.
+#[cfg(not(feature = "liquid"))]
+pub fn header_hash_with_extra(header: &BlockHeader, extra: Option<&XbtExtra>) -> BlockHash {
+    match extra {
+        None => header.block_hash(),
+        Some(extra) => {
+            let bytes = wire_header_bytes(header, Some(extra));
+            let xbt = decode_header(&bytes).expect("stored XBT extra is a v2 header");
+            header_hash(&xbt)
+        }
+    }
+}
+
+/// Decode a full block, using a 164-byte header when Network is Xbt and bit 31 is set.
+#[cfg(not(feature = "liquid"))]
+pub fn decode_indexed_block(network: Network, bytes: &[u8]) -> Result<(Block, Option<XbtExtra>)> {
+    if network != Network::Xbt {
+        let block: Block = deserialize(bytes).chain_err(|| "failed to parse Block")?;
+        return Ok((block, None));
+    }
+    if bytes.len() < 80 {
+        bail!("XBT block shorter than 80-byte header");
+    }
+    let version = u32::from_le_bytes(bytes[0..4].try_into().expect("version bytes"));
+    let header_len = if version & XBT_VERSION_BIT != 0 {
+        XBT_HEADER_LEN
+    } else {
+        80
+    };
+    if bytes.len() < header_len {
+        bail!("XBT block truncated header");
+    }
+    let (header, extra) = decode_indexed_header(network, &bytes[..header_len])?;
+    let mut cursor = std::io::Cursor::new(&bytes[header_len..]);
+    let txdata = Vec::<Transaction>::consensus_decode(&mut cursor)
+        .chain_err(|| "failed to parse XBT transactions")?;
+    Ok((Block { header, txdata }, extra))
+}
 
 const MTP_SPAN: usize = 11;
 
@@ -40,6 +148,8 @@ pub struct HeaderEntry {
     height: usize,
     hash: BlockHash,
     header: BlockHeader,
+    /// XBT v2 extra 84 bytes after the 80-byte prefix. None for 80-byte headers.
+    xbt_extra: Option<[u8; 84]>,
 }
 
 impl HeaderEntry {
@@ -53,6 +163,22 @@ impl HeaderEntry {
 
     pub fn height(&self) -> usize {
         self.height
+    }
+
+    pub fn xbt_extra(&self) -> Option<&[u8; 84]> {
+        self.xbt_extra.as_ref()
+    }
+
+    /// On-wire header bytes: 80 for Bitcoin, 80 or 164 for XBT.
+    pub fn wire_bytes(&self) -> Vec<u8> {
+        #[cfg(not(feature = "liquid"))]
+        {
+            wire_header_bytes(&self.header, self.xbt_extra.as_ref())
+        }
+        #[cfg(feature = "liquid")]
+        {
+            serialize(&self.header)
+        }
     }
 }
 
@@ -90,8 +216,19 @@ impl HeaderList {
         }
     }
 
-    pub fn new(
-        mut headers_map: HashMap<BlockHash, BlockHeader>,
+    pub fn new(headers_map: HashMap<BlockHash, BlockHeader>, tip_hash: BlockHash) -> HeaderList {
+        Self::new_with_extra(
+            headers_map
+                .into_iter()
+                .map(|(hash, header)| (hash, (header, None)))
+                .collect(),
+            tip_hash,
+        )
+    }
+
+    /// Load headers including XBT v2 extra 84 bytes when present.
+    pub fn new_with_extra(
+        mut headers_map: HashMap<BlockHash, (BlockHeader, Option<[u8; 84]>)>,
         tip_hash: BlockHash,
     ) -> HeaderList {
         trace!(
@@ -101,19 +238,20 @@ impl HeaderList {
         );
 
         let mut blockhash = tip_hash;
-        let mut headers_chain: Vec<BlockHeader> = vec![];
+        let mut headers_chain: Vec<(BlockHash, BlockHeader, Option<[u8; 84]>)> = vec![];
         let null_hash = BlockHash::from_byte_array([0u8; 32]);
 
         while blockhash != null_hash {
-            let header = headers_map.remove(&blockhash).unwrap_or_else(|| {
+            let (header, extra) = headers_map.remove(&blockhash).unwrap_or_else(|| {
                 panic!(
                     "missing expected blockhash in headers map: {:?}, pointed from: {:?}",
                     blockhash,
-                    headers_chain.last().map(|h| h.block_hash())
+                    headers_chain.last().map(|(h, _, _)| h)
                 )
             });
-            blockhash = header.prev_blockhash;
-            headers_chain.push(header);
+            let prev = header.prev_blockhash;
+            headers_chain.push((blockhash, header, extra));
+            blockhash = prev;
         }
         headers_chain.reverse();
 
@@ -123,21 +261,52 @@ impl HeaderList {
             headers_map.len()
         );
 
+        let entries = headers_chain
+            .into_iter()
+            .enumerate()
+            .map(|(height, (hash, header, extra))| HeaderEntry {
+                height,
+                hash,
+                header,
+                xbt_extra: extra,
+            })
+            .collect();
         let mut headers = HeaderList::empty();
-        headers.apply(headers.order(headers_chain));
+        headers.apply(entries);
         headers
     }
 
     pub fn order(&self, new_headers: Vec<BlockHeader>) -> Vec<HeaderEntry> {
+        self.order_with_extra(
+            new_headers
+                .into_iter()
+                .map(|header| (header, None))
+                .collect(),
+        )
+    }
+
+    /// Order headers using XBT extra bytes when present (164-byte v2 headers).
+    pub fn order_with_extra(
+        &self,
+        new_headers: Vec<(BlockHeader, Option<[u8; 84]>)>,
+    ) -> Vec<HeaderEntry> {
         // header[i] -> header[i-1] (i.e. header.last() is the tip)
         struct HashedHeader {
             blockhash: BlockHash,
             header: BlockHeader,
+            extra: Option<[u8; 84]>,
         }
         let hashed_headers =
-            Vec::<HashedHeader>::from_iter(new_headers.into_iter().map(|header| HashedHeader {
-                blockhash: header.block_hash(),
-                header,
+            Vec::<HashedHeader>::from_iter(new_headers.into_iter().map(|(header, extra)| {
+                #[cfg(not(feature = "liquid"))]
+                let blockhash = header_hash_with_extra(&header, extra.as_ref());
+                #[cfg(feature = "liquid")]
+                let blockhash = header.block_hash();
+                HashedHeader {
+                    blockhash,
+                    header,
+                    extra,
+                }
             }));
         for i in 1..hashed_headers.len() {
             assert_eq!(
@@ -164,6 +333,7 @@ impl HeaderList {
                 height,
                 hash: hashed_header.blockhash,
                 header: hashed_header.header,
+                xbt_extra: hashed_header.extra,
             })
             .collect()
     }
@@ -513,7 +683,13 @@ impl BlockMeta {
 mod tests {
     use super::BlockMeta;
     use super::header_time_rfc3339;
+    #[cfg(not(feature = "liquid"))]
+    use super::{decode_indexed_header, header_hash_with_extra};
+    #[cfg(not(feature = "liquid"))]
+    use crate::chain::Network;
     use crate::util::bincode_util;
+    #[cfg(not(feature = "liquid"))]
+    use crate::xbt_header::{XBT_EXTRA_BYTES, XBT_HEADER_LEN};
 
     #[test]
     fn unix_epoch_header_time_is_rfc3339_zulu() {
@@ -569,5 +745,46 @@ mod tests {
         let back: BlockMeta = bincode_util::deserialize_little(&bytes).unwrap();
         assert_eq!(back.tx_count, 4);
         assert!(back.pool.is_none());
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn decode_indexed_header_xbt_80_byte_is_sha256d() {
+        use bitcoin::Network as BNetwork;
+        use bitcoin::blockdata::constants::genesis_block;
+        use bitcoin::consensus::encode::serialize;
+
+        let genesis = genesis_block(BNetwork::Bitcoin);
+        let bytes = serialize(&genesis.header);
+        assert_eq!(bytes.len(), 80);
+        let (header, extra) = decode_indexed_header(Network::Xbt, &bytes).expect("xbt 80-byte");
+        assert!(extra.is_none());
+        assert_eq!(header.block_hash(), genesis.header.block_hash());
+        let (btc, extra_btc) =
+            decode_indexed_header(Network::Bitcoin, &bytes).expect("bitcoin 80-byte");
+        assert!(extra_btc.is_none());
+        assert_eq!(btc.block_hash(), genesis.header.block_hash());
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn decode_indexed_header_xbt_164_byte_uses_blake2b() {
+        // Knots src/test/data/block_header_v2.json profile 0.
+        const PROFILE_0: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+        const PROFILE_0_HASH: &str =
+            "4b495dcf05d70a49785b799b22284fbcd9dd1209237c53c87e4674b15587d704";
+        let bytes = hex::decode(PROFILE_0).expect("hex");
+        assert_eq!(bytes.len(), XBT_HEADER_LEN);
+        let (header, extra) = decode_indexed_header(Network::Xbt, &bytes).expect("xbt 164-byte");
+        let extra = extra.expect("v2 extra");
+        assert_eq!(extra.len(), XBT_EXTRA_BYTES);
+        assert_eq!(
+            header_hash_with_extra(&header, Some(&extra)).to_string(),
+            PROFILE_0_HASH
+        );
+        assert!(
+            decode_indexed_header(Network::Bitcoin, &bytes).is_err(),
+            "non-XBT networks stay 80-byte"
+        );
     }
 }

@@ -4,6 +4,7 @@
 //! Strips the network prefix and `/api` for Esplora REST so the backend sees
 //! `/block`. Keeps `/api/v1/ws`. Never connects to `*.electrum.sock`.
 //! `/signet/...` is 307 to `/mutinynet/...` and does not open a socket.
+//! `/testnet5` is matched before `/testnet`. `/xbt` is a real backend.
 
 use crate::http_types::{HttpRequest, HttpResponse, empty_body, full_body};
 use bytes::{Buf, Bytes};
@@ -34,8 +35,10 @@ pub enum NetworkId {
     Mainnet,
     Testnet3,
     Testnet4,
+    Testnet5,
     Mutinynet,
     Liquid,
+    Xbt,
 }
 
 impl NetworkId {
@@ -44,8 +47,10 @@ impl NetworkId {
             NetworkId::Mainnet => "mainnet.http.sock",
             NetworkId::Testnet3 => "testnet3.http.sock",
             NetworkId::Testnet4 => "testnet4.http.sock",
+            NetworkId::Testnet5 => "testnet5.http.sock",
             NetworkId::Mutinynet => "mutinynet.http.sock",
             NetworkId::Liquid => "liquid.http.sock",
+            NetworkId::Xbt => "xbt.http.sock",
         }
     }
 }
@@ -69,6 +74,10 @@ pub fn route(path: &str) -> Route {
             location: format!("/mutinynet{suffix}"),
         };
     }
+    // `/testnet5` before `/testnet` so the longer prefix is not swallowed.
+    if let Some(rest) = strip_named_prefix(path, "/testnet5") {
+        return proxy_after_network(NetworkId::Testnet5, rest);
+    }
     if let Some(rest) = strip_named_prefix(path, "/testnet4") {
         return proxy_after_network(NetworkId::Testnet4, rest);
     }
@@ -80,6 +89,9 @@ pub fn route(path: &str) -> Route {
     }
     if let Some(rest) = strip_named_prefix(path, "/liquid") {
         return proxy_after_network(NetworkId::Liquid, rest);
+    }
+    if let Some(rest) = strip_named_prefix(path, "/xbt") {
+        return proxy_after_network(NetworkId::Xbt, rest);
     }
     if path == "/api" || path.starts_with("/api/") {
         return proxy_after_network(NetworkId::Mainnet, path);
@@ -724,6 +736,117 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
         assert!(!is_electrum_socket(&sock));
     }
 
+    /// Named contract: `/testnet5/api/tx/x` hits testnet5.http.sock with path `/tx/x`.
+    #[tokio::test]
+    async fn http_front_testnet5_api_hits_testnet5_http_sock() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = http_socket_path(dir.path(), NetworkId::Testnet5);
+        assert_eq!(sock.file_name().unwrap(), "testnet5.http.sock");
+        let hits = Arc::new(AtomicU64::new(0));
+        let last = Arc::new(Mutex::new(String::new()));
+        tokio::spawn(echo_path_server(
+            sock.clone(),
+            Arc::clone(&hits),
+            Arc::clone(&last),
+        ));
+        wait_for_socket(&sock).await;
+
+        let resp = handle_front(get("/testnet5/api/tx/x"), dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.as_ref(), b"/tx/x");
+        assert_eq!(last.lock().unwrap().as_str(), "/tx/x");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(!is_electrum_socket(&sock));
+        match route("/testnet5/api/tx/x") {
+            Route::Proxy {
+                network,
+                backend_path,
+            } => {
+                assert_eq!(network, NetworkId::Testnet5);
+                assert_eq!(backend_path, "/tx/x");
+                let p = http_socket_path(dir.path(), network);
+                assert_eq!(p.file_name().unwrap(), "testnet5.http.sock");
+            }
+            other => panic!("expected testnet5 proxy, got {:?}", other),
+        }
+    }
+
+    /// Named contract: `/testnet5` is matched before `/testnet`. `/testnet` stays testnet3.
+    #[test]
+    fn http_front_matches_testnet5_before_testnet() {
+        match route("/testnet5/api/blocks/tip/hash") {
+            Route::Proxy {
+                network,
+                backend_path,
+            } => {
+                assert_eq!(network, NetworkId::Testnet5);
+                assert_ne!(network, NetworkId::Testnet3);
+                assert_eq!(backend_path, "/blocks/tip/hash");
+                assert_eq!(network.http_socket_file_name(), "testnet5.http.sock");
+            }
+            other => panic!(
+                "/testnet5 must not be swallowed by /testnet, got {:?}",
+                other
+            ),
+        }
+        match route("/testnet/api/blocks/tip/hash") {
+            Route::Proxy {
+                network,
+                backend_path,
+            } => {
+                assert_eq!(network, NetworkId::Testnet3);
+                assert_ne!(network, NetworkId::Testnet5);
+                assert_eq!(backend_path, "/blocks/tip/hash");
+                assert_eq!(network.http_socket_file_name(), "testnet3.http.sock");
+            }
+            other => panic!("/testnet must stay testnet3, got {:?}", other),
+        }
+        assert!(
+            matches!(
+                route("/signet/api/tx/x"),
+                Route::Redirect307 { location } if location == "/mutinynet/api/tx/x"
+            ),
+            "signet stays 307 to mutinynet"
+        );
+    }
+
+    /// Named contract: `/xbt/api/tx/x` hits xbt.http.sock with path `/tx/x`.
+    #[tokio::test]
+    async fn http_front_xbt_api_hits_xbt_http_sock() {
+        let dir = tempfile::tempdir().unwrap();
+        let sock = http_socket_path(dir.path(), NetworkId::Xbt);
+        assert_eq!(sock.file_name().unwrap(), "xbt.http.sock");
+        let hits = Arc::new(AtomicU64::new(0));
+        let last = Arc::new(Mutex::new(String::new()));
+        tokio::spawn(echo_path_server(
+            sock.clone(),
+            Arc::clone(&hits),
+            Arc::clone(&last),
+        ));
+        wait_for_socket(&sock).await;
+
+        let resp = handle_front(get("/xbt/api/tx/x"), dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(body.as_ref(), b"/tx/x");
+        assert_eq!(last.lock().unwrap().as_str(), "/tx/x");
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert!(!is_electrum_socket(&sock));
+        match route("/xbt/api/tx/x") {
+            Route::Proxy {
+                network,
+                backend_path,
+            } => {
+                assert_eq!(network, NetworkId::Xbt);
+                assert_eq!(backend_path, "/tx/x");
+                let p = http_socket_path(dir.path(), network);
+                assert_eq!(p.file_name().unwrap(), "xbt.http.sock");
+            }
+            other => panic!("expected xbt proxy, got {:?}", other),
+        }
+    }
+
     /// Named contract: `/api/v1/ws` on mainnet stays `/api/v1/ws` on mainnet.http.sock.
     #[tokio::test]
     async fn mainnet_api_v1_ws_stays_on_mainnet_http_sock() {
@@ -774,8 +897,10 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
             "/api/electrum",
             "/testnet/api/tx/x",
             "/testnet4/api/tx/x",
+            "/testnet5/api/tx/x",
             "/mutinynet/api/tx/x",
             "/liquid/api/tx/x",
+            "/xbt/api/tx/x",
         ];
         for path in paths {
             match route(path) {

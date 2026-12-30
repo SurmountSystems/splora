@@ -25,23 +25,41 @@
 # only. Never put rpc user/password pairs on argv. RPC on 127.0.0.1.
 # P2P stays on (no -listen=0). Per-instance startLocalDaemon=false skips
 # that chain's daemon unit and uses remote cookieFile + daemonRpcAddr +
-# daemonDir=null.
+# daemonDir=null. Default instances stay those five. testnet5 and xbt
+# are opt-in (network enum plus testnet5InstanceDefaults /
+# xbtInstanceDefaults). They are not in the default instances attrset.
 #
-# Core appends testnet3 / testnet4 / signet (and Elements liquidv1) under
-# -datadir. -rpccookiefile=/var/lib/bitcoind/<net>/.cookie (and the
-# elementsd liquid cookie) pins a stable cookie path. -blocksdir pins
-# blk*.dat at that named datadir so indexer daemonDir can stay the spec
-# path. jsonrpcImport defaults true, so the indexer talks JSON-RPC and
-# does not require nested blk*.dat. Chainstate may still nest under
-# Core's network subdirectory.
+# HDD blk*.dat: services.splora.hddBlocksDir is nullOr str, default
+# /mnt/hdd (nix/hdd-blocks.nix defaultHddRoot). -datadir and
+# -rpccookiefile stay under /var/lib/bitcoind/<net> and
+# /var/lib/elementsd/liquid. --db-dir stays under /var/lib/splora.
+# Non-null hddBlocksDir must be an absolute path, must not be a
+# /nix/store path, and must not overlap dbDir / assetDbPath.
+# -blocksdir is daemonBlocksdir (Core 32.2 / Elements 23.3.3 then
+# append nested <net>/blocks). Indexer --blocks-dir is
+# indexerBlocksDir. hddBlocksDir = null restores -blocksdir equal to
+# -datadir under /var/lib. tmpfiles create nested <net>/blocks at 0750
+# owned by bitcoind:bitcoind / elementsd:elementsd and never modify
+# /mnt/hdd itself. Daemon units get ReadWritePaths plus
+# RequiresMountsFor. Indexer and popular-scripts get ReadOnlyPaths.
+# Fail-closed pre-start if hddBlocksDir is set and missing, or if old
+# blk*.dat remain under /var/lib while the new blocks dir is empty or
+# unmounted.
+#
+# Opt-in testnet5: stock Core 32.2 has no -testnet5 / -chain=testnet5.
+# Those flags exist only on an opt-in testnet5 daemon. Frozen ports in
+# nix/instance-testnet5.nix. Opt-in xbt: Knots v29.5.1.knots20260508
+# (pkgs.bitcoind-knots). DATUM Gateway stays off unless
+# mining.pool_address is a non-empty string. No credentials in Nix.
 #
 # Indexer HTTP is the unix socket /run/splora/<name>.http.sock. No nginx.
 # Electrum is unix socket only (never TCP). Public TLS, HTTP/2 (TCP 443),
 # and HTTP/3 (QUIC UDP 443) terminate on splora-http.service. That unit
 # is distinct from indexer instances. It passes --socket-dir /run/splora
-# and proxies only to the five <name>.http.sock files. It never opens
-# *.electrum.sock. --tls-cert and --tls-key are file paths. Never put
-# private key or certificate PEM bytes in Nix or git.
+# and proxies to <name>.http.sock files (the five default instances, plus
+# testnet5.http.sock / xbt.http.sock when those instances are enabled).
+# It never opens *.electrum.sock. --tls-cert and --tls-key are file
+# paths. Never put private key or certificate PEM bytes in Nix or git.
 {
   config,
   lib,
@@ -55,6 +73,7 @@ let
     dirOf
     escapeShellArgs
     filterAttrs
+    hasPrefix
     literalExpression
     mapAttrs'
     mkDefault
@@ -72,6 +91,19 @@ let
 
   cfg = config.services.splora;
 
+  hddBlocks = import ./hdd-blocks.nix { inherit lib; };
+  inherit (hddBlocks)
+    defaultHddRoot
+    nestedBlocksSubdir
+    daemonBlocksdir
+    indexerBlocksDir
+    tmpfilesRules
+    pathsOverlapDb
+    ;
+
+  inherit (import ./instance-testnet5.nix) testnet5InstanceDefaults;
+  inherit (import ./instance-xbt.nix) xbtInstanceDefaults datumServiceDefaults;
+
   cliNetwork = {
     mainnet = "mainnet";
     testnet3 = "testnet";
@@ -80,6 +112,8 @@ let
     # Default Bitcoin signet magic is 0x0A03CF40 (hex 0a03cf40).
     mutinynet = "signet";
     liquid = "liquid";
+    testnet5 = "testnet5";
+    xbt = "xbt";
   };
 
   defaultHttpPort = {
@@ -88,6 +122,8 @@ let
     testnet4 = 3004;
     mutinynet = 3003;
     liquid = 3000;
+    testnet5 = testnet5InstanceDefaults.httpPort;
+    xbt = xbtInstanceDefaults.httpPort;
   };
 
   defaultDaemonRpcPort = {
@@ -96,7 +132,36 @@ let
     testnet4 = 48332;
     mutinynet = 38332;
     liquid = 7041;
+    testnet5 = testnet5InstanceDefaults.rpcPort;
+    xbt = xbtInstanceDefaults.rpcPort;
   };
+
+  # Frozen P2P -port for opt-in nets only. Default five omit -port so
+  # Core / Elements keep their usual listen ports.
+  defaultDaemonP2pPort = {
+    testnet5 = testnet5InstanceDefaults.p2pPort;
+    xbt = xbtInstanceDefaults.p2pPort;
+  };
+
+  defaultMonitoringPort = {
+    mainnet = 4224;
+    testnet3 = 4224;
+    testnet4 = 4224;
+    mutinynet = 4224;
+    liquid = 4224;
+    testnet5 = testnet5InstanceDefaults.monitoringPort;
+    xbt = xbtInstanceDefaults.monitoringPort;
+  };
+
+  hddDaemonNets = [
+    "mainnet"
+    "testnet3"
+    "testnet4"
+    "mutinynet"
+    "liquid"
+    "testnet5"
+    "xbt"
+  ];
 
   # Mutinynet chain magic. Default signet is 0x0A03CF40.
   mutinynetMagic = "a5df2dcb";
@@ -128,6 +193,9 @@ let
       "-dnsseed=0"
     ];
     liquid = [ "-chain=liquidv1" ];
+    # Opt-in only. Stock Core 32.2 has neither flag and would refuse start.
+    testnet5 = testnet5InstanceDefaults.chainArgv;
+    xbt = xbtInstanceDefaults.chainArgv;
   };
 
   instancePackage = inst: if inst.network == "liquid" then cfg.liquidPackage else cfg.package;
@@ -138,9 +206,129 @@ let
     net:
     lib.any (inst: inst.startLocalDaemon && inst.network == net) (lib.attrValues enabledInstances);
 
+  instanceForNet =
+    net:
+    lib.findFirst (inst: inst.startLocalDaemon && inst.network == net) null (
+      lib.attrValues enabledInstances
+    );
+
+  hddEnabled = cfg.hddBlocksDir != null;
+
+  daemonBlocksdirFor =
+    net: if hddEnabled then daemonBlocksdir cfg.hddBlocksDir net else applianceDatadir net;
+
+  oldVarlibBlocksDir = net: "${applianceDatadir net}/${nestedBlocksSubdir net}";
+
+  oldVarlibBlocksDirFlat = net: "${applianceDatadir net}/blocks";
+
+  hddPathIsStore = p: p == "/nix/store" || hasPrefix "/nix/store/" p;
+
+  hddPathIsAbsolute = p: hasPrefix "/" p && p != "";
+
+  wantedHddNets = lib.filter (net: localDaemonWanted net) hddDaemonNets;
+
+  p2pPortFor =
+    net:
+    let
+      inst = instanceForNet net;
+      fromInst = if inst == null then null else inst.p2pPort;
+    in
+    if fromInst != null then fromInst else (defaultDaemonP2pPort.${net} or null);
+
+  chainArgvFor =
+    net:
+    let
+      inst = instanceForNet net;
+    in
+    if inst != null && inst.chainArgv != null then inst.chainArgv else chainArgv.${net};
+
+  daemonPkgFor =
+    net:
+    if net == "liquid" then
+      cfg.elementsdPackage
+    else
+      let
+        inst = instanceForNet net;
+        override = if inst == null then null else inst.bitcoindPackage;
+      in
+      if override != null && override != "bitcoind-knots" then
+        override
+      else if net == "xbt" || override == "bitcoind-knots" then
+        pkgs.bitcoind-knots or cfg.bitcoindPackage
+      else
+        cfg.bitcoindPackage;
+
+  # Pool address is the DATUM switch (FORK / flake nixosXbtOptIn).
+  # Top-level mining.pool_address and datum.mining.pool_address both
+  # count. datum.enable true without a non-empty address fails closed.
+  datumPoolAddress =
+    let
+      nonempty = v: v != null && v != "";
+      nested = cfg.datum.mining.pool_address or null;
+      top = cfg.mining.pool_address or null;
+    in
+    if nonempty nested then
+      nested
+    else if nonempty top then
+      top
+    else
+      nested;
+
+  datumWanted = datumPoolAddress != null && datumPoolAddress != "";
+
+  datumPackage = pkgs.datum_gateway or pkgs.datum or null;
+
+  hddBlocksPreStart =
+    net:
+    let
+      root = cfg.hddBlocksDir;
+      newDir = indexerBlocksDir root net;
+      oldNested = oldVarlibBlocksDir net;
+      oldFlat = oldVarlibBlocksDirFlat net;
+    in
+    pkgs.writeShellScript "splora-${net}-hdd-blocks-guard" ''
+      set -eu
+      root=${lib.escapeShellArg root}
+      new=${lib.escapeShellArg newDir}
+      old_nested=${lib.escapeShellArg oldNested}
+      old_flat=${lib.escapeShellArg oldFlat}
+      case "$root" in
+        /nix/store|/nix/store/*)
+          echo "services.splora.hddBlocksDir must not be a /nix/store path: $root" >&2
+          exit 1
+          ;;
+      esac
+      if [ ! -d "$root" ]; then
+        echo "services.splora.hddBlocksDir is set but missing or not mounted: $root" >&2
+        exit 1
+      fi
+      if [ ! -d "$new" ]; then
+        echo "nested blocks dir missing: $new" >&2
+        exit 1
+      fi
+      shopt -s nullglob
+      new_blks=( "$new"/blk*.dat )
+      old_blks=( )
+      if [ -d "$old_nested" ]; then
+        old_blks+=( "$old_nested"/blk*.dat )
+      fi
+      if [ "$old_flat" != "$old_nested" ] && [ -d "$old_flat" ]; then
+        old_blks+=( "$old_flat"/blk*.dat )
+      fi
+      if [ "''${#old_blks[@]}" -gt 0 ] && [ "''${#new_blks[@]}" -eq 0 ]; then
+        echo "refusing start: blk*.dat remain under /var/lib while $new is empty or unmounted" >&2
+        exit 1
+      fi
+    '';
+
   instanceOptions =
     { name, config, ... }:
     {
+      # Extra keys from testnet5InstanceDefaults / xbtInstanceDefaults
+      # (datadirSubdir, rpcPort, electrumPort, monitoringPort) stay valid
+      # when an operator merges those attrsets. Wired fields are declared
+      # below.
+      freeformType = types.attrsOf types.unspecified;
       options = {
         enable = mkEnableOption "this splora indexer process" // {
           default = true;
@@ -153,11 +341,15 @@ let
             "testnet4"
             "mutinynet"
             "liquid"
+            "testnet5"
+            "xbt"
           ];
           description = ''
             Chain this process indexes. Each network is its own process and
             RocksDB. CLI --network is mainnet, testnet, testnet4, signet
-            (mutinynet), or liquid.
+            (mutinynet), liquid, testnet5, or xbt. testnet5 and xbt are
+            opt-in; they are not in the default instances attrset. Stock
+            Core 32.2 has no -testnet5 / -chain=testnet5.
           '';
         };
 
@@ -176,14 +368,47 @@ let
           type = types.nullOr types.str;
           description = ''
             Bitcoind or elementsd data-directory root passed as --daemon-dir.
-            The indexer appends the network subdirectory (testnet3, testnet4,
-            signet, liquidv1) when it walks blk*.dat. Appliance defaults are
-            /var/lib/bitcoind/<net> and /var/lib/elementsd/liquid. Local
-            daemons pass -blocksdir at that same path and jsonrpcImport
-            defaults true, so nested Core blocks are not required. Null is
+            Appliance defaults are /var/lib/bitcoind/<net> and
+            /var/lib/elementsd/liquid. Local daemons keep -datadir and
+            -rpccookiefile there. When hddBlocksDir is set, -blocksdir is
+            daemonBlocksdir on the HDD (Core 32.2 / Elements 23.3.3 append
+            nested <net>/blocks) and the indexer gets --blocks-dir from
+            indexerBlocksDir. hddBlocksDir = null restores -blocksdir equal
+            to this datadir. jsonrpcImport defaults true. Null daemonDir is
             remote JSON-RPC: omit --daemon-dir and omit that path from
             ReadOnlyPaths. Remote mode requires cookieFile and daemonRpcAddr.
             Never put cookie bytes in this option.
+          '';
+        };
+
+        p2pPort = mkOption {
+          type = types.nullOr types.port;
+          default = null;
+          description = ''
+            Daemon -port. Null omits -port so Core / Elements keep their
+            usual listen ports. Frozen opt-in values: testnet5 18353, xbt
+            8334 (from testnet5InstanceDefaults / xbtInstanceDefaults).
+          '';
+        };
+
+        chainArgv = mkOption {
+          type = types.nullOr (types.listOf types.str);
+          default = null;
+          description = ''
+            Override daemon chain flags. Null uses the module map.
+            testnet5InstanceDefaults sets -testnet5 and -chain=testnet5 for
+            opt-in only. Stock Core 32.2 has neither flag.
+          '';
+        };
+
+        bitcoindPackage = mkOption {
+          type = types.nullOr (types.either types.str types.package);
+          default = null;
+          description = ''
+            Override bitcoind for this instance. Null uses
+            services.splora.bitcoindPackage. String "bitcoind-knots" selects
+            pkgs.bitcoind-knots (xbtInstanceDefaults). Liquid still uses
+            elementsdPackage.
           '';
         };
 
@@ -348,6 +573,10 @@ let
       "--daemon-dir"
       inst.daemonDir
     ]
+    ++ optionals (hddEnabled && inst.daemonDir != null) [
+      "--blocks-dir"
+      (indexerBlocksDir cfg.hddBlocksDir inst.network)
+    ]
     ++ optionals (inst.httpSocketFile != null) [
       "--http-socket-file"
       inst.httpSocketFile
@@ -373,9 +602,15 @@ let
     wantedBy = [ "multi-user.target" ];
     after = [ "network.target" ] ++ optional inst.startLocalDaemon "${daemonUnitName inst.network}.service";
     wants = optional inst.startLocalDaemon "${daemonUnitName inst.network}.service";
-    unitConfig = optionalAttrs (inst.cookieFile != null && inst.daemonDir == null) {
-      ConditionPathExists = inst.cookieFile;
-    };
+    # Merge: remote JSON-RPC keeps ConditionPathExists; HDD adds
+    # RequiresMountsFor. Different keys, so // keeps both when both apply.
+    unitConfig =
+      optionalAttrs (inst.cookieFile != null && inst.daemonDir == null) {
+        ConditionPathExists = inst.cookieFile;
+      }
+      // optionalAttrs (hddEnabled && inst.daemonDir != null) {
+        RequiresMountsFor = cfg.hddBlocksDir;
+      };
     serviceConfig = {
       Type = "simple";
       User = cfg.user;
@@ -409,6 +644,9 @@ let
       ReadOnlyPaths =
         [ (dirOf cfg.allowNpubsFile) ]
         ++ optional (inst.daemonDir != null) inst.daemonDir
+        ++ optional (hddEnabled && inst.daemonDir != null) (
+          indexerBlocksDir cfg.hddBlocksDir inst.network
+        )
         ++ optionals (cfg.metadataBackend == "postgresql") [ "/run/postgresql" ];
       MemoryDenyWriteExecute = true;
     }
@@ -419,9 +657,12 @@ let
 
   daemonArgv =
     net:
+    let
+      p2p = p2pPortFor net;
+    in
     [
       "-datadir=${applianceDatadir net}"
-      "-blocksdir=${applianceDatadir net}"
+      "-blocksdir=${daemonBlocksdirFor net}"
       "-rpccookiefile=${applianceCookie net}"
       "-disablewallet"
       "-txindex=1"
@@ -431,9 +672,10 @@ let
       "-rpcport=${toString defaultDaemonRpcPort.${net}}"
       "-printtoconsole"
     ]
+    ++ optional (p2p != null) "-port=${toString p2p}"
     ++ optional (net != "liquid") "-rpccookieperms=group"
     ++ optional (net == "liquid") "-startupnotify=chmod g+r ${applianceCookie net}"
-    ++ chainArgv.${net};
+    ++ chainArgvFor net;
 
   daemonService =
     net: pkg: userName:
@@ -441,6 +683,9 @@ let
       description = "splora appliance ${if net == "liquid" then "elementsd" else "bitcoind"} (${net})";
       wantedBy = [ "multi-user.target" ];
       after = [ "network.target" ];
+      unitConfig = optionalAttrs hddEnabled {
+        RequiresMountsFor = cfg.hddBlocksDir;
+      };
       serviceConfig = {
         Type = "simple";
         User = userName;
@@ -456,6 +701,10 @@ let
         ProtectSystem = "strict";
         ProtectHome = true;
         MemoryDenyWriteExecute = true;
+      }
+      // optionalAttrs hddEnabled {
+        ExecStartPre = "${hddBlocksPreStart net}";
+        ReadWritePaths = [ (daemonBlocksdir cfg.hddBlocksDir net) ];
       };
     };
 
@@ -479,16 +728,22 @@ let
 
   daemonUnits =
     optionalAttrs (localDaemonWanted "mainnet") {
-      bitcoind-mainnet = daemonService "mainnet" cfg.bitcoindPackage "bitcoind";
+      bitcoind-mainnet = daemonService "mainnet" (daemonPkgFor "mainnet") "bitcoind";
     }
     // optionalAttrs (localDaemonWanted "testnet3") {
-      bitcoind-testnet3 = daemonService "testnet3" cfg.bitcoindPackage "bitcoind";
+      bitcoind-testnet3 = daemonService "testnet3" (daemonPkgFor "testnet3") "bitcoind";
     }
     // optionalAttrs (localDaemonWanted "testnet4") {
-      bitcoind-testnet4 = daemonService "testnet4" cfg.bitcoindPackage "bitcoind";
+      bitcoind-testnet4 = daemonService "testnet4" (daemonPkgFor "testnet4") "bitcoind";
     }
     // optionalAttrs (localDaemonWanted "mutinynet") {
-      bitcoind-mutinynet = daemonService "mutinynet" cfg.bitcoindPackage "bitcoind";
+      bitcoind-mutinynet = daemonService "mutinynet" (daemonPkgFor "mutinynet") "bitcoind";
+    }
+    // optionalAttrs (localDaemonWanted "testnet5") {
+      bitcoind-testnet5 = daemonService "testnet5" (daemonPkgFor "testnet5") "bitcoind";
+    }
+    // optionalAttrs (localDaemonWanted "xbt") {
+      bitcoind-xbt = daemonService "xbt" (daemonPkgFor "xbt") "bitcoind";
     }
     // optionalAttrs (localDaemonWanted "liquid") {
       elementsd-liquid = daemonService "liquid" cfg.elementsdPackage "elementsd";
@@ -526,8 +781,11 @@ in
       defaultText = literalExpression "pkgs.bitcoind";
       description = ''
         One bitcoind derivation for mainnet, testnet3, testnet4, and
-        mutinynet units. Prefer this flake overlay so pkgs.bitcoind is
-        Bitcoin Core 32.2 from nix/bitcoind.nix.
+        mutinynet units (and opt-in testnet5 unless the instance
+        overrides). Prefer this flake overlay so pkgs.bitcoind is
+        Bitcoin Core 32.2 from nix/bitcoind.nix. Opt-in xbt uses
+        pkgs.bitcoind-knots (Knots v29.5.1.knots20260508) unless the
+        instance sets bitcoindPackage.
       '';
     };
 
@@ -536,6 +794,106 @@ in
       default = pkgs.elementsd;
       defaultText = literalExpression "pkgs.elementsd";
       description = "elementsd derivation for the liquid unit. Prefer this flake overlay.";
+    };
+
+    hddBlocksDir = mkOption {
+      type = types.nullOr types.str;
+      default = defaultHddRoot;
+      defaultText = literalExpression "\"/mnt/hdd\"";
+      example = "/mnt/hdd";
+      description = ''
+        Absolute filesystem path to the HDD mount that holds blk*.dat
+        via -blocksdir. Default /mnt/hdd. null restores the /var/lib
+        layout (-blocksdir equals -datadir). Must not overlap dbDir or
+        assetDbPath. Never a /nix/store path. Never types.path (that
+        copies the directory into the Nix store). -datadir and
+        -rpccookiefile stay under /var/lib/bitcoind/<net> and
+        /var/lib/elementsd/liquid. --db-dir stays under /var/lib/splora.
+      '';
+    };
+
+    testnet5InstanceDefaults = mkOption {
+      type = types.attrs;
+      readOnly = true;
+      default = testnet5InstanceDefaults;
+      description = ''
+        Opt-in BIP 95 testnet5 instance attrset from
+        nix/instance-testnet5.nix. enable is false. Not in the default
+        instances attrset. Merge into instances.testnet5 and set enable
+        = true to start it. Stock Core 32.2 has no -testnet5 /
+        -chain=testnet5.
+      '';
+    };
+
+    xbtInstanceDefaults = mkOption {
+      type = types.attrs;
+      readOnly = true;
+      default = xbtInstanceDefaults;
+      description = ''
+        Opt-in xbt instance attrset from nix/instance-xbt.nix. enable is
+        false. Not in the default instances attrset. Merge into
+        instances.xbt and set enable = true to start it. Local daemon is
+        Knots v29.5.1.knots20260508.
+      '';
+    };
+
+    datumServiceDefaults = mkOption {
+      type = types.attrs;
+      readOnly = true;
+      default = datumServiceDefaults;
+      description = ''
+        DATUM Gateway defaults from nix/instance-xbt.nix. The unit stays
+        off unless mining.pool_address is a non-empty string. No
+        credentials in this attrset.
+      '';
+    };
+
+    mining = {
+      pool_address = mkOption {
+        type = types.nullOr types.str;
+        default = datumServiceDefaults.mining.pool_address;
+        description = ''
+          DATUM mining.pool_address. Null or empty keeps the DATUM unit
+          off. Not a credential. A non-empty string starts
+          datum-gateway even when datum.enable stays false. RPC and API
+          secrets stay in a runtime config file, never in this option.
+        '';
+      };
+    };
+
+    datum = {
+      enable = mkOption {
+        type = types.bool;
+        default = datumServiceDefaults.enable;
+        description = ''
+          DATUM Gateway. The unit stays off unless mining.pool_address is
+          a non-empty string. enable = true without that address fails
+          closed. No credentials in Nix.
+        '';
+      };
+
+      mining = {
+        pool_address = mkOption {
+          type = types.nullOr types.str;
+          default = cfg.mining.pool_address;
+          defaultText = literalExpression "config.services.splora.mining.pool_address";
+          description = ''
+            DATUM mining.pool_address. Defaults to
+            services.splora.mining.pool_address. Null or empty keeps the
+            unit off. Not a credential. RPC and API secrets stay in a
+            runtime config file, never in this option.
+          '';
+        };
+      };
+
+      configFile = mkOption {
+        type = types.nullOr types.str;
+        default = "/var/lib/splora/datum/datum_gateway_config.json";
+        description = ''
+          Runtime JSON config path passed as -c. Operator-owned file.
+          Never put RPC or API passwords in Nix. Never types.path.
+        '';
+      };
     };
 
     user = mkOption {
@@ -685,9 +1043,10 @@ in
         description = ''
           Directory of indexer HTTP unix sockets (--socket-dir). Default
           /run/splora, created as RuntimeDirectory on indexer units and
-          on this front. Backends are only <instance>.http.sock (the five
+          on this front. Backends are <instance>.http.sock (the five
           default instances: mainnet, testnet3, testnet4, mutinynet,
-          liquid). Never point this at *.electrum.sock.
+          liquid, plus testnet5.http.sock / xbt.http.sock when those
+          instances are enabled). Never point this at *.electrum.sock.
         '';
       };
     };
@@ -754,7 +1113,9 @@ in
       '';
       description = ''
         One indexer process per network name. Default is five instances
-        on: mainnet, testnet3, testnet4, mutinynet, liquid.
+        on: mainnet, testnet3, testnet4, mutinynet, liquid. testnet5 and
+        xbt are opt-in via testnet5InstanceDefaults / xbtInstanceDefaults
+        and are not enabled here.
       '';
     };
   };
@@ -792,6 +1153,34 @@ in
           assertion = !(lib.hasInfix "password=" (lib.toLower cfg.postgresUrl));
           message = "services.splora.postgresUrl must not contain password=.";
         }
+        {
+          assertion = !hddEnabled || hddPathIsAbsolute cfg.hddBlocksDir;
+          message = "services.splora.hddBlocksDir must be null or an absolute filesystem path.";
+        }
+        {
+          assertion = !hddEnabled || !(hddPathIsStore cfg.hddBlocksDir);
+          message = "services.splora.hddBlocksDir must not be a /nix/store path. Use a mount such as /mnt/hdd.";
+        }
+        {
+          assertion = !cfg.datum.enable || datumWanted;
+          message = "services.splora.datum.enable requires mining.pool_address to be a non-empty string. No credentials in Nix.";
+        }
+        {
+          assertion = !datumWanted || datumPackage != null;
+          message = "DATUM Gateway needs pkgs.datum_gateway or pkgs.datum (nix/datum.nix overlay).";
+        }
+        {
+          assertion = !datumWanted || (cfg.datum.configFile != null && hddPathIsAbsolute cfg.datum.configFile && !(hddPathIsStore cfg.datum.configFile));
+          message = "services.splora.datum.configFile must be an absolute runtime path, not a /nix/store path. Never put RPC or API passwords in Nix.";
+        }
+        {
+          assertion =
+            !hddEnabled
+            || !(lib.any (r: lib.hasPrefix "d ${cfg.hddBlocksDir} " r) (
+              tmpfilesRules cfg.hddBlocksDir wantedHddNets
+            ));
+          message = "HDD tmpfiles must not modify the mount root itself (${cfg.hddBlocksDir or ""}).";
+        }
       ]
       ++ lib.mapAttrsToList (name: inst: {
         assertion = inst.httpSocketFile != null || inst.httpAddr != null;
@@ -800,7 +1189,29 @@ in
       ++ lib.mapAttrsToList (name: inst: {
         assertion = inst.daemonDir != null || (inst.cookieFile != null && inst.daemonRpcAddr != "");
         message = "services.splora.instances.${name}: remote mode (daemonDir = null) requires cookieFile and daemonRpcAddr.";
-      }) enabledInstances;
+      }) enabledInstances
+      ++ lib.optionals hddEnabled (
+        lib.mapAttrsToList (name: inst: {
+          assertion = !(
+            pathsOverlapDb cfg.hddBlocksDir inst.dbDir
+            || pathsOverlapDb (indexerBlocksDir cfg.hddBlocksDir inst.network) inst.dbDir
+            || pathsOverlapDb (daemonBlocksdir cfg.hddBlocksDir inst.network) inst.dbDir
+          );
+          message = "services.splora.hddBlocksDir must not overlap instances.${name}.dbDir.";
+        }) enabledInstances
+      )
+      ++ lib.optionals hddEnabled (
+        lib.mapAttrsToList (name: inst: {
+          assertion =
+            inst.assetDbPath == null
+            || !(
+              pathsOverlapDb cfg.hddBlocksDir inst.assetDbPath
+              || pathsOverlapDb (indexerBlocksDir cfg.hddBlocksDir inst.network) inst.assetDbPath
+              || pathsOverlapDb (daemonBlocksdir cfg.hddBlocksDir inst.network) inst.assetDbPath
+            );
+          message = "services.splora.hddBlocksDir must not overlap instances.${name}.assetDbPath.";
+        }) enabledInstances
+      );
 
       warnings = lib.filter (w: w != "") (
         lib.mapAttrsToList (
@@ -859,7 +1270,10 @@ in
       ++ optional (localDaemonWanted "testnet3") "d ${applianceDatadir "testnet3"} 0750 bitcoind bitcoind -"
       ++ optional (localDaemonWanted "testnet4") "d ${applianceDatadir "testnet4"} 0750 bitcoind bitcoind -"
       ++ optional (localDaemonWanted "mutinynet") "d ${applianceDatadir "mutinynet"} 0750 bitcoind bitcoind -"
-      ++ optional (localDaemonWanted "liquid") "d ${applianceDatadir "liquid"} 0750 elementsd elementsd -";
+      ++ optional (localDaemonWanted "testnet5") "d ${applianceDatadir "testnet5"} 0750 bitcoind bitcoind -"
+      ++ optional (localDaemonWanted "xbt") "d ${applianceDatadir "xbt"} 0750 bitcoind bitcoind -"
+      ++ optional (localDaemonWanted "liquid") "d ${applianceDatadir "liquid"} 0750 elementsd elementsd -"
+      ++ optionals hddEnabled (tmpfilesRules cfg.hddBlocksDir wantedHddNets);
 
       systemd.services =
         (mapAttrs' (name: inst: nameValuePair "splora-${name}" (indexerService name inst)) enabledInstances)
@@ -988,6 +1402,10 @@ in
               "--daemon-dir"
               (lib.escapeShellArg popularInstance.daemonDir)
             ]
+            ++ optionals (hddEnabled && popularInstance.daemonDir != null) [
+              "--blocks-dir"
+              (lib.escapeShellArg (indexerBlocksDir cfg.hddBlocksDir popularInstance.network))
+            ]
             ++ optional (popularInstance.network == "mutinynet") "--magic"
             ++ optional (popularInstance.network == "mutinynet") mutinynetMagic
           );
@@ -999,9 +1417,15 @@ in
           ProtectHome = true;
           ReadOnlyPaths =
             [ popularInstance.dbDir ]
-            ++ optional (popularInstance.daemonDir != null) popularInstance.daemonDir;
+            ++ optional (popularInstance.daemonDir != null) popularInstance.daemonDir
+            ++ optional (hddEnabled && popularInstance.daemonDir != null) (
+              indexerBlocksDir cfg.hddBlocksDir popularInstance.network
+            );
           ReadWritePaths = [ (dirOf cfg.popularScripts.outputFile) ];
           MemoryDenyWriteExecute = true;
+        };
+        unitConfig = optionalAttrs (hddEnabled && popularInstance.daemonDir != null) {
+          RequiresMountsFor = cfg.hddBlocksDir;
         };
       };
 
@@ -1012,6 +1436,35 @@ in
           OnCalendar = cfg.popularScripts.onCalendar;
           Persistent = true;
           Unit = "splora-popular-scripts.service";
+        };
+      };
+    })
+
+    (mkIf datumWanted {
+      systemd.tmpfiles.rules = [
+        "d ${dirOf cfg.datum.configFile} 0750 bitcoind bitcoind -"
+      ];
+      systemd.services.datum-gateway = {
+        description = "DATUM Gateway (opt-in xbt mining)";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network.target" ] ++ optional (localDaemonWanted "xbt") "bitcoind-xbt.service";
+        wants = optional (localDaemonWanted "xbt") "bitcoind-xbt.service";
+        serviceConfig = {
+          Type = "simple";
+          User = "bitcoind";
+          Group = "bitcoind";
+          ExecStart = "${lib.getExe datumPackage} -c ${lib.escapeShellArg cfg.datum.configFile}";
+          Restart = "on-failure";
+          RestartSec = 10;
+          StateDirectory = "splora/datum";
+          StateDirectoryMode = "0750";
+          UMask = "0027";
+          NoNewPrivileges = true;
+          PrivateTmp = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          ReadOnlyPaths = [ (dirOf cfg.datum.configFile) ];
+          MemoryDenyWriteExecute = true;
         };
       };
     })
