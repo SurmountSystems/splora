@@ -69,17 +69,17 @@ dirs = "7.0.0"
 elements = { version = "0.27.0", features = [ "serde" ], optional = true }
 glob = "0.3"
 hex = "0.4.3"
-# Extra-disk crates.io latest is 1.1.0. Caret, not exact. The ICU4X hold is
-# idna_adapter = "=1.1.0" below, not this crate.
+# crates.io latest for this crate is caret 1.1.0, not exact. The ICU4X
+# pin is idna_adapter = "=1.2.2" below, not this crate.
 idna = "1.1.0"
-itertools = "0.15"
+itertools = "0.16"
 lazy_static = "1.5.1"
 libc = "0.2"
 # 0.4.35 dropped default std. set_boxed_logger needs alloc (via std).
 log = { version = "0.4.34", features = ["std"] }
 socket2 = { version = "0.6", features = ["all"] }
 nostr = { version = "0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
-# nostr 0.45.12 requires faster-hex ">=0.10.0, <2.2.0". Extra-disk
+# nostr 0.45.12 still requires faster-hex ">=0.10.0, <2.2.0". crates.io
 # `cargo update` with caret 2.1.0 pulled 2.2.0 here and 1.0.0 for nostr.
 # Exact 2.1.0 unifies. heapless 0.8 is gone. Do not caret to 2.2.0 until
 # nostr allows it. Direct pin so a nostr 0.10 faster-hex 1.x line cannot
@@ -107,9 +107,11 @@ signal-hook = "0.4"
 jiff = "1"
 tiny_http = "0.12"
 url = "2.5.9"
-# idna 1.x (via url 2.5) defaults to idna_adapter 1.2 + ICU4X 2.3. 1.1.x is the
-# unicode-rs backend. Keep this pin so a blanket cargo update does not float 1.2.
-idna_adapter = "=1.1.0"
+# idna 1.x (via url 2.5) defaults to idna_adapter 1.2 + ICU4X 2.x. 1.2.2
+# pulls ICU4X 2.4.0 (Unicode-3.0, deny-clean). Exact pin so a blanket
+# cargo update does not float a later 1.2.x. Do not use 1.2.0 (ICU4X 1.4.x
+# non-standard / Unicode-DFS-2016).
+idna_adapter = "=1.2.2"
 # hyper 1 pulls h2 >= 0.4.16 (RUSTSEC-2026-0258). Indexer REST and queue unix
 # stay HTTP/1.1-only. splora-http still speaks HTTP/2 after TLS ALPN h2.
 hyper = { version = "1", default-features = false, features = [
@@ -148,11 +150,11 @@ quinn = { version = "0.11", default-features = false, features = [
     "runtime-tokio",
     "rustls-aws-lc-rs",
 ] }
-# HTTP/3 on splora-http. Source matches h3 0.0.8 / h3-quinn 0.0.10 (http 1,
-# RequestResolver). Fetch is crates.io. Do not add a laptop file://
-# [patch.crates-io] for these crates.
-h3 = "0.0.8"
-h3-quinn = { version = "0.0.10", default-features = false }
+# HTTP/3 on splora-http. Source matches h3 0.0.9 / h3-quinn 0.0.12 (http 1,
+# RequestResolver). h3-quinn 0.0.11 is absent on crates.io. Fetch is crates.io.
+# Do not add a laptop file:// [patch.crates-io] for these crates.
+h3 = "0.0.9"
+h3-quinn = { version = "0.0.12", default-features = false }
 # Unix HTTP/1.1 client (src/http_front, src/queue tests). 0.9.1 is hyper 1.
 # Fetch is crates.io. tokio 1.35 is inside the caret tokio req. Do not add a
 # laptop file:// rewrite of tokio or pin-project-lite.
@@ -161,7 +163,7 @@ hyperlocal = { version = "0.9.1", default-features = false, features = ["client"
 # cooldown index yanked 0.2.11-0.2.18 (unyanked then: 0.1.12, 0.2.5, 0.2.6;
 # 0.2.19 absent). Fetch is crates.io. Do not restore =0.2.6 as the living req.
 pin-project-lite = "^0.2.6"
-# gpui-pre 0.3.5 needs ^0.1.40. h3 0.0.8 needs ^0.1.40. Do not pin 0.1.35.
+# gpui-pre 0.3.5 needs ^0.1.40. h3 0.0.9 needs ^0.1.40. Do not pin 0.1.35.
 tracing = "0.1.45"
 # 0.21 already speaks http 1. Keep it; tungstenite rand 0.8 skip may remain.
 tokio-tungstenite = "0.30"

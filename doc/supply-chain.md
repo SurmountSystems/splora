@@ -31,7 +31,7 @@ that run.
 ## Paste ignore and native TEMPORARY ignores (2026-12-15)
 
 Root `cargo audit` and root `cargo-deny` ignore **no** advisory ids.
-The extra-disk `cargo update` on 2026-12-26 left `paste` out of root
+The `cargo update` on 2026-12-26 left `paste` out of root
 `Cargo.lock`, so [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436)
 is not ignored here. Hunter had approved that ignore on 2026-12-15
 while leptos still depended on `paste`; see
@@ -95,9 +95,15 @@ Duplicate crate versions that this tree cannot unify are listed in
 warn about this **older** copy.” Newer copies stay. The inventory below
 matches `Cargo.lock` and crates.io metadata (accessed: 2026-08-31).
 `multiple-versions` stays warn so a new unskipped pair still shows. Do
-not bump `rocksdb` off 0.24. Do not raise CLI `--db-block-cache-mb` off
-24. Do not take bitcoin `0.33.0-beta`. There is no stable bitcoin 0.33
-on crates.io.
+not raise CLI `--db-block-cache-mb` off 24. Do not take bitcoin
+`0.33.0-beta`. There is no stable bitcoin 0.33 on crates.io. Keep
+rocksdb **0.24.0** because 0.25.0 failed on the record. Tried 0.25.0
+through the flake with `useSystemRocksdb` true and dynamic nixpkgs
+`librocksdb.so.10`. `nix develop --command cargo build --release --bin
+splora` EXIT 101 at 2026-12-30T01:17:45Z: `slice_transform.rs:49`
+`ffi::rocksdb_slicetransform_create` 5 args vs nixpkgs 10.4.2 /
+`librocksdb.so.10` bindings requiring 6 (`E0061` plus `E0308`). Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 ## cargo-deny `[bans.skip]` (validated 2026-08-31)
 
@@ -150,7 +156,7 @@ for **10 seconds**. `splora-http` still speaks HTTP/2 after TLS ALPN
 
 `socket2@0.5` left `[bans.skip]` on 2026-12-26. Direct `socket2` is **0.6** and the lock has only **0.6.7**. There is no 0.5 copy to skip.
 
-`rand@0.8`, `getrandom@0.2`, `rand_core@0.6`, and `cpufeatures@0.2` left `[bans.skip]` on 2026-12-26. Extra-disk `cargo deny` on the Linux graph reported those skips unmatched after tokio-tungstenite **0.30.0** replaced 0.21. The lock may still name older copies for other targets. They are not skipped because deny does not encounter them on the configured Linux triples.
+`rand@0.8`, `getrandom@0.2`, `rand_core@0.6`, and `cpufeatures@0.2` left `[bans.skip]` on 2026-12-26. `cargo deny` on the Linux graph reported those skips unmatched after tokio-tungstenite **0.30.0** replaced 0.21. The lock may still name older copies for other targets. They are not skipped because deny does not encounter them on the configured Linux triples.
 
 [http](https://crates.io/crates/http),
 [rand](https://crates.io/crates/rand),
@@ -161,9 +167,17 @@ for **10 seconds**. `splora-http` still speaks HTTP/2 after TLS ALPN
 
 ### Cluster C: librocksdb-sys bindgen / cc
 
-This lock has bindgen **0.72.1**, cc **1.4.4**, rocksdb **0.24.0**,
-librocksdb-sys **0.17.3+10.4.2**. Unify here is a bindgen or proc-macro
-bump. It is **not** a rocksdb 0.25 bump.
+The 2026-08-31 skip inventory had bindgen **0.72.1**, cc **1.4.4**,
+rocksdb **0.24.0**, librocksdb-sys **0.17.3+10.4.2**. Unify here is a
+bindgen or proc-macro bump. Direct `itertools` is **0.16.0**. **0.13.0**
+remains as librocksdb-sys bindgen build-dep. Keep rocksdb **0.24.0**
+because 0.25.0 failed on the record. Tried 0.25.0 through the flake
+with `useSystemRocksdb` true and dynamic nixpkgs `librocksdb.so.10`.
+`nix develop --command cargo build --release --bin splora` EXIT 101 at
+2026-12-30T01:17:45Z: `slice_transform.rs:49`
+`ffi::rocksdb_slicetransform_create` 5 args vs nixpkgs 10.4.2 /
+`librocksdb.so.10` bindings requiring 6 (`E0061` plus `E0308`). Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 | Skip | Older (who, lock) | Newer (who, lock) | Honest unify |
 |------|-------------------|-------------------|--------------|
@@ -201,14 +215,24 @@ Skip the older 0.2 copy. Unify is those hashes on 0.3, not a rocksdb or bitcoin 
 Blanket `cargo update` used the Menhera 7-day index. `idna` stayed **1.0.3**
 and `idna_adapter` stayed **1.1.0**. `rocksdb` stayed **0.24.0** /
 `librocksdb-sys` **0.17.3+10.4.2**. The CLI `--db-block-cache-mb` default is
-still 24.
+still 24. That day's `idna_adapter` **1.1.0** unicode-rs hold is not the
+living pin. Living is `idna_adapter = "=1.2.2"` (ICU4X **2.4.0**, Unicode-3.0).
+Keep rocksdb **0.24.0** because 0.25.0 failed on the record. Tried
+0.25.0 through the flake with `useSystemRocksdb` true and dynamic
+nixpkgs `librocksdb.so.10`. `nix develop --command cargo build
+--release --bin splora` EXIT 101 at 2026-12-30T01:17:45Z:
+`slice_transform.rs:49` `ffi::rocksdb_slicetransform_create` 5 args vs
+nixpkgs 10.4.2 / `librocksdb.so.10` bindings requiring 6 (`E0061` plus
+`E0308`). Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 hyper is **1.11.1**. Indexer REST (TCP and unix) and queue unix HTTP call
 `http1::Builder::header_read_timeout` with `TokioTimer` and a **10 second**
 HTTP/1 header-read timeout (`HTTP1_HEADER_READ_TIMEOUT`). Queue TCP still
 uses tiny_http and does not set it. Indexer listeners are HTTP/1.1 only.
 `splora-http` enables hyper `http2` on TLS ALPN `h2` and HTTP/3 on UDP
-QUIC. It does not terminate HTTP/2 or HTTP/3 on unix sockets.
+QUIC (`h3` **0.0.9**, `h3-quinn` **0.0.12**; 0.0.11 is absent on crates.io).
+It does not terminate HTTP/2 or HTTP/3 on unix sockets.
 
 hyper 1.11.1 is past the patched versions for these older hyper rustsec
 rows (none are open on this lock):
@@ -283,7 +307,14 @@ The same wave also moved clap **4.6.6** to **4.6.7**, clap_builder
 **0.11.11** to **0.11.12**, and quinn-proto **0.11.17** to **0.11.18**.
 Those are patch updates. bitcoin stayed **0.32.102**. Do not take
 bitcoin 0.33. rocksdb stayed **0.24.0**. `librocksdb-sys` stayed
-**0.17.3+10.4.2**. Do not take rocksdb 0.25.
+**0.17.3+10.4.2**. Keep 0.24.0 because 0.25.0 failed on the record.
+Tried 0.25.0 through the flake with `useSystemRocksdb` true and
+dynamic nixpkgs `librocksdb.so.10`. `nix develop --command cargo
+build --release --bin splora` EXIT 101 at 2026-12-30T01:17:45Z:
+`slice_transform.rs:49` `ffi::rocksdb_slicetransform_create` 5 args vs
+nixpkgs 10.4.2 / `librocksdb.so.10` bindings requiring 6 (`E0061` plus
+`E0308`). Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285)
 (accessed: 2026-09-22) covers TLS 1.3 handshake messages accepted
@@ -334,7 +365,7 @@ On 2026-10-26, `.cargo/audit.toml` does not ignore RUSTSEC-2026-0382 or RUSTSEC-
 
 On 2026-11-22, `.cargo/audit.toml` ignores seven unmaintained advisories that have no patched release inside the current requirements. cargo-audit 0.22.1 stores advisory ids only. The reasons are the comments in that file and this paragraph. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543) (accessed: 2026-11-22) is chrono 0.4.45. Every chrono release is unmaintained. `stderrlog` stays `0.6.0` because `src/config.rs` uses `Timestamp::Millisecond`, and that feature depends on chrono. That day's native parent `gpui-pre` 0.3.5 also depended on chrono. [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436) (accessed: 2026-11-22) is paste 1.0.15. `leptos` stays `=0.8.20`. That day's `gpui-pre` 0.3.5 reached paste through rav1e and metal. [RUSTSEC-2026-0206](https://rustsec.org/advisories/RUSTSEC-2026-0206) (accessed: 2026-11-22) is rustybuzz 0.20.1, and [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192) (accessed: 2026-11-22) is ttf-parser 0.25.1. That day both were reached only through `gpui-pre` 0.3.5. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370), [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371), and [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) (accessed: 2026-11-22) are zvariant 5.15.1, zbus_names 4.3.5, and zvariant_derive 5.15.1. Those crates moved into zbus 6. That day's locked zbus was 5.19.0 via `gpui-pre` 0.3.5. Widening that stack to zbus 6 would be a new major, which this pass does not do. RUSTSEC-2026-0382 and RUSTSEC-2026-0381 stay unignored. That day's parent name `gpui-pre` 0.3.5 is not the living pin. `frontend/native/Cargo.toml` now pins crates.io `gpui = "0.3.0"` (not package-rename `gpui-pre`).
 
-On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. The only lockfile edge to heapless 0.8.0 is faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). That day's Menhera index cache listed only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. Root `Cargo.toml` depends on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. `frontend/web` and `frontend/native` pin nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. These binaries do not call the unsound heapless 0.8 APIs. The crate stays in the lockfile because Cargo records the cfg-gated dependency, and cargo-audit reports the locked package. That day's native lock also had heapless 0.9.4 through `gpui-pre`. The living native pin is crates.io `gpui` 0.3.0. That heapless 0.9.4 copy is on the patched line. No `Cargo.toml` or `Cargo.lock` change. `just check-remote` was not re-run for this exception.
+On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. That day's only lockfile edge to heapless 0.8.0 was faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). That day's Menhera index cache listed only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. That day's root `Cargo.toml` depended on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. That day's `frontend/web` and `frontend/native` pinned nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. That day's binaries did not call the unsound heapless 0.8 APIs. That day's native lock also had heapless 0.9.4 through `gpui-pre`. The living native pin is crates.io `gpui` 0.3.0. That day's faster-hex 0.10.1 / nostr 0.45.5 is not the living pin. Root `Cargo.toml` pins `faster-hex = "=2.1.0"` because nostr 0.45.12 requires `faster-hex ">=0.10.0, <2.2.0"`. There is no newer nostr. heapless 0.8 is gone from this lock.
 
 On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) (accessed: 2026-11-22). That advisory is a stack overflow in `url::Url::origin` and `url::quirks::origin` when a `blob:` URL nests another `blob:` URL, for `url` 2.5.8 and earlier. The patched release is `>=2.5.9`. Root `Cargo.toml` requires `url = "2.5.8"`, which Cargo treats as `>=2.5.8, <3.0.0`, so 2.5.9 is inside that requirement. That day's `frontend/native/Cargo.toml` pinned `url = "=2.5.8"`, which does not include 2.5.9. A lockfile-only update cannot pass that exact pin, and widening it would not resolve while the index lacks 2.5.9. `cargo update -p url` in the repo root locked 0 packages and exited 0. That day's Menhera 3-day sparse index at `https://index.crates.menhera.org/3d/3/u/url` listed 2.5.0 through 2.5.8 and did not list 2.5.9. That day's `.cargo/config.toml` replaced crates.io with that 3-day index. This tree's own Rust sources do not call `url::Url::origin` or `url::quirks::origin`. `frontend/native/src/signer.rs` calls `url::Url::parse` and passes the value to nostr `HttpData::new`. `frontend/web/src/browser.rs` calls `window.location().origin()`, which is the browser location API, not the `url` crate. The living native pin is `url` 2.5.9.
 
@@ -354,19 +385,35 @@ crates.io trees into git. Fetch uses crates.io plus `Cargo.lock` plus
 cargo-deny and cargo-audit. There is no repo-root `.cargo/config.toml`
 crates-io rewrite.
 
-`url` 2.5 pulls `idna` 1.x. That crate’s default Unicode backend is
-`idna_adapter` 1.2 plus ICU4X 2.3. This tree pins `idna = "=1.0.3"` and
-`idna_adapter = "=1.1.0"` (the unicode-rs backend) so a blanket
-`cargo update` does not float `idna_adapter` to 1.2. Re-apply
-`cargo update -p idna_adapter --precise 1.1.0` if it drifts. The toolchain
-is rustc 1.98.1 (edition 2024); ICU4X is not required for that pin.
+`url` 2.5 pulls `idna` 1.x. This tree pins `idna = "1.1.0"` (caret) and
+`idna_adapter = "=1.2.2"`. That pulls ICU4X **2.4.0** (Unicode-3.0, already
+allowed) and replaces the old `=1.1.0` unicode-rs / ICU4X 1.4.3
+`non-standard` hold. Do not use 1.2.0. Exact `=` so a blanket
+`cargo update` does not float a later 1.2.x. Re-apply
+`cargo update -p idna_adapter --precise 1.2.2` if it drifts. Toolchain is
+rustc 1.101.0 (edition 2024). `faster-hex = "=2.1.0"` because nostr
+0.45.12 requires `faster-hex ">=0.10.0, <2.2.0"`. There is no newer
+nostr. Do not caret to 2.2.0. `generic-array` stays **0.14.7** because
+crypto-common 0.1.7 publishes `=0.14.7`.
 
 ## RocksDB and mold
 
 The flake sets `useSystemRocksdb = true`. Named check `rocksdbMoldLink`
 runs `readelf -d` and requires `NEEDED librocksdb` on `splora` and
 `splora-liquid`. Mold stays off. clang or default ld. Never gcc
-`-fuse-ld=` plus a mold store path.
+`-fuse-ld=` plus a mold store path. Keep `rocksdb = "0.24.0"`
+(`librocksdb-sys` 0.17.3+10.4.2) because 0.25.0 failed on the record.
+Tried 0.25.0 through the flake with `useSystemRocksdb` true and
+dynamic nixpkgs `librocksdb.so.10`. 2026-12-30 set `rocksdb = "0.25.0"`
+and `cargo update -p rocksdb --precise 0.25.0` exited 0 at
+2026-12-30T01:16:04Z (lock briefly 0.25.0 / `librocksdb-sys`
+0.19.0+11.8.1). That lock line is not the compile fail. `nix develop
+--command cargo build --release --bin splora` EXIT 101 at
+2026-12-30T01:17:45Z: `slice_transform.rs:49`
+`ffi::rocksdb_slicetransform_create` 5 args vs nixpkgs 10.4.2 /
+`librocksdb.so.10` bindings requiring 6 (`E0061` plus `E0308`). Not a
+SONAME `.so.10` vs 11.8.1 guess. Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 2026-09-01 `just check-remote` failed when gcc was given a mold
 `-fuse-ld=` path:
@@ -381,8 +428,15 @@ leftover. It is not a Menhera DNS miss.
 
 2026-09-09 `just check-remote` built `checks.x86_64-linux.rocksdbMoldLink`
 (`splora-nixpkgs-rocksdb-mold.drv`) and exited 0. That is the builder
-observation of `NEEDED librocksdb`. Leave `rocksdb = "0.24.0"` in
-`Cargo.toml` (`librocksdb-sys` 0.17.3+10.4.2). Do not bump to 0.25.0.
+observation of `NEEDED librocksdb`. Keep `rocksdb = "0.24.0"`
+(`librocksdb-sys` 0.17.3+10.4.2) because 0.25.0 failed on the record.
+Tried 0.25.0 through the flake with `useSystemRocksdb` true and
+dynamic nixpkgs `librocksdb.so.10`. `nix develop --command cargo
+build --release --bin splora` EXIT 101 at 2026-12-30T01:17:45Z:
+`slice_transform.rs:49` `ffi::rocksdb_slicetransform_create` 5 args vs
+nixpkgs 10.4.2 / `librocksdb.so.10` bindings requiring 6 (`E0061` plus
+`E0308`). Not a SONAME `.so.10` vs 11.8.1 guess. Log:
+`/home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log`.
 
 2026-09-19 `nix flake update` moved flake.lock nixpkgs to
 `20b1ddd1aa5ace70c9468305030aa4f9ef79671b`. This pass did not re-eval
