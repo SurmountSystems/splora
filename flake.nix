@@ -97,6 +97,14 @@
           # src/config.rs packaging_pins_rust_1_101_0_edition_2024_and_system_rocksdb
           # asserts rustc 1.101.0 and useSystemRocksdb = true. ELF NEEDED
           # librocksdb is still unproven until a builder runs rocksdbMoldLink.
+          # Keep crate rocksdb 0.24.0 because 0.25.0 failed on the record.
+          # Tried 0.25.0 through this flake with useSystemRocksdb true and
+          # dynamic nixpkgs librocksdb.so.10. nix develop --command cargo
+          # build --release --bin splora EXIT 101 at 2026-12-30T01:17:45Z:
+          # slice_transform.rs:49 ffi::rocksdb_slicetransform_create 5 args
+          # vs nixpkgs 10.4.2 / librocksdb.so.10 bindings requiring 6
+          # (E0061 plus E0308). Not a SONAME .so.10 vs 11.8.1 guess. Log:
+          # /home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log
           useSystemRocksdb = true;
 
           # Keep flake.nix, rust-toolchain.toml, justfile, SECURITY.md,
@@ -426,6 +434,14 @@
           # Named proof that crane linked nixpkgs rocksdb when
           # useSystemRocksdb is true. Do not require mold in .comment.
           # Mold does not link. clang / default ld only.
+          # Keep crate rocksdb 0.24.0 because 0.25.0 failed on the record.
+          # Tried 0.25.0 through this flake with useSystemRocksdb true and
+          # dynamic nixpkgs librocksdb.so.10. nix develop --command cargo
+          # build --release --bin splora EXIT 101 at 2026-12-30T01:17:45Z:
+          # slice_transform.rs:49 ffi::rocksdb_slicetransform_create 5 args
+          # vs nixpkgs 10.4.2 / librocksdb.so.10 bindings requiring 6
+          # (E0061 plus E0308). Not a SONAME .so.10 vs 11.8.1 guess. Log:
+          # /home/hunter/Projects/surmount/splora/.cache/rocksdb-0.25-attempt-1798592750.log
           rocksdbMoldLink =
             if built.useSystemRocksdb then
               pkgs.runCommand "splora-nixpkgs-rocksdb-mold" {
