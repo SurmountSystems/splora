@@ -297,6 +297,10 @@ impl Connection {
         }))
     }
 
+    /// Concatenated `blockchain.block.headers` hex is `wire_bytes()` per header:
+    /// 80 bytes (160 hex chars) for Bitcoin-family, 164 bytes (328 hex chars) for XBT v2.
+    /// Standard Electrum clients cannot split concatenated XBT responses into fixed
+    /// 80-byte headers. XBT clients should use REST `GET /block/:hash/header`.
     fn blockchain_block_headers(&self, params: &[Value]) -> Result<Value> {
         let start_height = usize_from_value(params.first(), "start_height")?;
         let count = MAX_HEADERS.min(usize_from_value(params.get(1), "count")?);

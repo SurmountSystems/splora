@@ -62,11 +62,14 @@ fn docs_view_text_lists_testnet5_and_xbt_prefixes() {
         "docs view text must keep the /testnet4 prefix: {text}"
     );
     assert!(
-        lines.iter().any(
-            |line| *line == "/signet is HTTP 307 to /mutinynet, not a sixth chain."
-                || line.contains("HTTP 307 to /mutinynet")
-        ),
+        lines
+            .iter()
+            .any(|line| line.contains("HTTP 307 to /mutinynet")),
         "docs view text must keep signet as HTTP 307 to /mutinynet: {text}"
+    );
+    assert!(
+        !text.contains("not a sixth chain"),
+        "docs must not call signet a sixth chain; Network::ALL has seven indexer prefixes: {text}"
     );
     assert!(
         !lines.contains(&"/signet"),

@@ -240,6 +240,20 @@ pub fn bitcoin_genesis_hash(network: Network) -> bitcoin::BlockHash {
     }
 }
 
+/// Pinned XBT hashes at 961639 (last SHA256d) and 961640 (first BLAKE2b).
+#[cfg(not(feature = "liquid"))]
+pub fn xbt_post_fork_checkpoint(height: u32) -> Option<bitcoin::BlockHash> {
+    use crate::xbt_header::{
+        XBT_FIRST_BLAKE2B_HASH, XBT_FIRST_BLAKE2B_HEIGHT, XBT_LAST_SHA256D_HASH,
+        XBT_LAST_SHA256D_HEIGHT,
+    };
+    match height {
+        XBT_LAST_SHA256D_HEIGHT => Some(*XBT_LAST_SHA256D_HASH),
+        XBT_FIRST_BLAKE2B_HEIGHT => Some(*XBT_FIRST_BLAKE2B_HASH),
+        _ => None,
+    }
+}
+
 #[cfg(feature = "liquid")]
 pub fn liquid_genesis_hash(network: Network) -> elements::BlockHash {
     lazy_static! {
@@ -373,123 +387,182 @@ mod tests {
         }
     }
 
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn testnet5_magic_is_0x45564946() {
-        #[cfg(not(feature = "liquid"))]
-        {
-            assert_eq!(Network::Testnet5.magic(), 0x45564946);
-            assert_eq!(
-                Network::Testnet5.magic().to_le_bytes(),
-                [0x46, 0x49, 0x56, 0x45],
-                "BIP 95 v1.0.0 magic wire bytes FIVE"
-            );
-        }
+        assert_eq!(Network::Testnet5.magic(), 0x45564946);
+        assert_eq!(
+            Network::Testnet5.magic().to_le_bytes(),
+            [0x46, 0x49, 0x56, 0x45],
+            "BIP 95 v1.0.0 magic wire bytes FIVE"
+        );
     }
 
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn testnet5_genesis_hash_matches_bip95_v1_0_0() {
-        #[cfg(not(feature = "liquid"))]
-        {
-            assert_eq!(
-                super::genesis_hash(Network::Testnet5).to_string(),
-                "00000000000008c1637e7d3252dc1c333d4546fd6fff6a474b200d674a91d497"
-            );
-        }
+        assert_eq!(
+            super::genesis_hash(Network::Testnet5).to_string(),
+            "00000000000008c1637e7d3252dc1c333d4546fd6fff6a474b200d674a91d497"
+        );
     }
 
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn testnet5_addresses_use_bnetwork_testnet4() {
-        #[cfg(not(feature = "liquid"))]
-        {
-            use bitcoin::hashes::Hash;
-            use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
+        use bitcoin::hashes::Hash;
+        use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
 
-            let b = super::BNetwork::from(Network::Testnet5);
-            assert_eq!(b, super::BNetwork::Testnet4);
+        let b = super::BNetwork::from(Network::Testnet5);
+        assert_eq!(b, super::BNetwork::Testnet4);
 
-            let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
-            let p2pkh_s = p2pkh.to_string();
-            assert!(
-                p2pkh_s.starts_with('m') || p2pkh_s.starts_with('n'),
-                "testnet5 p2pkh must use base58 version 111, got {p2pkh_s}"
-            );
+        let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
+        let p2pkh_s = p2pkh.to_string();
+        assert!(
+            p2pkh_s.starts_with('m') || p2pkh_s.starts_with('n'),
+            "testnet5 p2pkh must use base58 version 111, got {p2pkh_s}"
+        );
 
-            let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
-            let p2sh_s = p2sh.to_string();
-            assert!(
-                p2sh_s.starts_with('2'),
-                "testnet5 p2sh must use base58 version 196, got {p2sh_s}"
-            );
+        let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
+        let p2sh_s = p2sh.to_string();
+        assert!(
+            p2sh_s.starts_with('2'),
+            "testnet5 p2sh must use base58 version 196, got {p2sh_s}"
+        );
 
-            let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
-            let bech = Address::from_witness_program(wp, b);
-            let bech_s = bech.to_string();
-            assert!(
-                bech_s.starts_with("tb1"),
-                "testnet5 bech32 must use hrp tb, got {bech_s}"
-            );
-        }
+        let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
+        let bech = Address::from_witness_program(wp, b);
+        let bech_s = bech.to_string();
+        assert!(
+            bech_s.starts_with("tb1"),
+            "testnet5 bech32 must use hrp tb, got {bech_s}"
+        );
     }
 
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn xbt_addresses_use_bnetwork_bitcoin() {
-        #[cfg(not(feature = "liquid"))]
-        {
-            use bitcoin::hashes::Hash;
-            use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
+        use bitcoin::hashes::Hash;
+        use bitcoin::{Address, PubkeyHash, ScriptHash, WitnessProgram, WitnessVersion};
 
-            let b = super::BNetwork::from(Network::Xbt);
-            assert_eq!(b, super::BNetwork::Bitcoin);
+        let b = super::BNetwork::from(Network::Xbt);
+        assert_eq!(b, super::BNetwork::Bitcoin);
 
-            let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
-            let p2pkh_s = p2pkh.to_string();
-            assert!(
-                p2pkh_s.starts_with('1'),
-                "xbt p2pkh must use base58 version 0, got {p2pkh_s}"
-            );
+        let p2pkh = Address::p2pkh(PubkeyHash::from_byte_array([0x11; 20]), b);
+        let p2pkh_s = p2pkh.to_string();
+        assert!(
+            p2pkh_s.starts_with('1'),
+            "xbt p2pkh must use base58 version 0, got {p2pkh_s}"
+        );
 
-            let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
-            let p2sh_s = p2sh.to_string();
-            assert!(
-                p2sh_s.starts_with('3'),
-                "xbt p2sh must use base58 version 5, got {p2sh_s}"
-            );
+        let p2sh = Address::p2sh_from_hash(ScriptHash::from_byte_array([0x11; 20]), b);
+        let p2sh_s = p2sh.to_string();
+        assert!(
+            p2sh_s.starts_with('3'),
+            "xbt p2sh must use base58 version 5, got {p2sh_s}"
+        );
 
-            let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
-            let bech = Address::from_witness_program(wp, b);
-            let bech_s = bech.to_string();
-            assert!(
-                bech_s.starts_with("bc1"),
-                "xbt bech32 must use hrp bc, got {bech_s}"
-            );
+        let wp = WitnessProgram::new(WitnessVersion::V0, &[0x11; 20]).expect("v0-20");
+        let bech = Address::from_witness_program(wp, b);
+        let bech_s = bech.to_string();
+        assert!(
+            bech_s.starts_with("bc1"),
+            "xbt bech32 must use hrp bc, got {bech_s}"
+        );
 
-            assert_eq!(Network::Xbt.magic().to_le_bytes(), [0xf9, 0xbe, 0xb4, 0xd9]);
-            assert_eq!(
-                super::genesis_hash(Network::Xbt).to_string(),
-                "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
-            );
-        }
+        assert_eq!(Network::Xbt.magic().to_le_bytes(), [0xf9, 0xbe, 0xb4, 0xd9]);
+        assert_eq!(
+            super::genesis_hash(Network::Xbt).to_string(),
+            "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"
+        );
     }
 
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn bnetwork_from_does_not_yield_testnet5() {
-        #[cfg(not(feature = "liquid"))]
-        {
-            use super::BNetwork;
-            for b in [
-                BNetwork::Bitcoin,
-                BNetwork::Testnet,
-                BNetwork::Testnet4,
-                BNetwork::Regtest,
-                BNetwork::Signet,
-            ] {
-                let n = Network::from(b);
-                assert_ne!(n, Network::Testnet5);
-                assert_ne!(n, Network::Xbt);
-            }
-            assert_eq!(Network::from(BNetwork::Testnet4), Network::Testnet4);
-            assert_eq!(Network::from(BNetwork::Bitcoin), Network::Bitcoin);
-            assert_eq!(BNetwork::from(Network::Xbt), BNetwork::Bitcoin);
+        use super::BNetwork;
+        for b in [
+            BNetwork::Bitcoin,
+            BNetwork::Testnet,
+            BNetwork::Testnet4,
+            BNetwork::Regtest,
+            BNetwork::Signet,
+        ] {
+            let n = Network::from(b);
+            assert_ne!(n, Network::Testnet5);
+            assert_ne!(n, Network::Xbt);
         }
+        assert_eq!(Network::from(BNetwork::Testnet4), Network::Testnet4);
+        assert_eq!(Network::from(BNetwork::Bitcoin), Network::Bitcoin);
+        assert_eq!(BNetwork::from(Network::Xbt), BNetwork::Bitcoin);
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn xbt_checkpoint_961639_961640_boundary() {
+        use crate::xbt_header::{
+            XBT_FIRST_BLAKE2B_HASH, XBT_FIRST_BLAKE2B_HEIGHT, XBT_GENESIS, XBT_LAST_SHA256D_HASH,
+            XBT_LAST_SHA256D_HEIGHT, assert_checkpoint,
+        };
+
+        assert_eq!(super::genesis_hash(Network::Xbt), *XBT_GENESIS);
+        assert_eq!(
+            super::xbt_post_fork_checkpoint(XBT_LAST_SHA256D_HEIGHT),
+            Some(*XBT_LAST_SHA256D_HASH),
+            "961639 last SHA256d checkpoint"
+        );
+        assert_eq!(
+            super::xbt_post_fork_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT),
+            Some(*XBT_FIRST_BLAKE2B_HASH),
+            "961640 first BLAKE2b checkpoint"
+        );
+        assert!(
+            assert_checkpoint(XBT_LAST_SHA256D_HEIGHT, *XBT_LAST_SHA256D_HASH).is_ok(),
+            "961639 last SHA256d checkpoint"
+        );
+        assert!(
+            assert_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT, *XBT_FIRST_BLAKE2B_HASH).is_ok(),
+            "961640 first BLAKE2b checkpoint"
+        );
+        assert_eq!(XBT_LAST_SHA256D_HEIGHT, 961_639);
+        assert_eq!(XBT_FIRST_BLAKE2B_HEIGHT, 961_640);
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn xbt_wrong_chain_rejected_against_post_fork_checkpoints() {
+        use crate::xbt_header::{
+            XBT_FIRST_BLAKE2B_HASH, XBT_FIRST_BLAKE2B_HEIGHT, XBT_GENESIS, XBT_LAST_SHA256D_HASH,
+            XBT_LAST_SHA256D_HEIGHT, assert_checkpoint,
+        };
+
+        let bitcoin_genesis = super::genesis_hash(Network::Bitcoin);
+        assert_eq!(bitcoin_genesis, super::genesis_hash(Network::Xbt));
+        assert_eq!(
+            super::xbt_post_fork_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT),
+            Some(*XBT_FIRST_BLAKE2B_HASH),
+            "961640 must be the first BLAKE2b checkpoint"
+        );
+        assert_ne!(
+            super::xbt_post_fork_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT),
+            Some(*XBT_LAST_SHA256D_HASH),
+            "SHA256d last-block hash must not pass as 961640"
+        );
+        assert!(
+            assert_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT, *XBT_LAST_SHA256D_HASH).is_err(),
+            "SHA256d last-block hash must not pass as 961640"
+        );
+        assert!(
+            assert_checkpoint(XBT_LAST_SHA256D_HEIGHT, *XBT_FIRST_BLAKE2B_HASH).is_err(),
+            "BLAKE2b first-block hash must not pass as 961639"
+        );
+        assert!(
+            assert_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT, *XBT_GENESIS).is_err(),
+            "genesis must not pass as 961640"
+        );
+        assert!(
+            assert_checkpoint(XBT_FIRST_BLAKE2B_HEIGHT, bitcoin_genesis).is_err(),
+            "Bitcoin mainnet genesis must not pass as 961640"
+        );
     }
 }

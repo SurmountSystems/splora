@@ -113,19 +113,11 @@ fn page_stylesheet() -> String {
 #[component]
 fn Switcher() -> impl IntoView {
     let network = use_context::<RwSignal<Network>>().expect("network");
-    let labels = [
-        (Network::Mainnet, "mainnet"),
-        (Network::Testnet3, "testnet3"),
-        (Network::Testnet4, "testnet4"),
-        (Network::Testnet5, "testnet5"),
-        (Network::Mutinynet, "mutinynet"),
-        (Network::Liquid, "liquid"),
-        (Network::Xbt, "xbt"),
-    ];
     view! {
         <nav>
-            {labels
+            {Network::DEFAULT_SWITCHER
                 .into_iter()
+                .zip(crate::paths::switcher_labels())
                 .map(|(id, label)| {
                     view! {
                         <button

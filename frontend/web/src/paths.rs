@@ -289,14 +289,18 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-pub fn switcher_labels() -> [&'static str; 7] {
-    [
-        "mainnet",
-        "testnet3",
-        "testnet4",
-        "testnet5",
-        "mutinynet",
-        "liquid",
-        "xbt",
-    ]
+pub fn switcher_label(network: splora_api::Network) -> &'static str {
+    match network {
+        splora_api::Network::Mainnet => "mainnet",
+        splora_api::Network::Testnet3 => "testnet3",
+        splora_api::Network::Testnet4 => "testnet4",
+        splora_api::Network::Mutinynet => "mutinynet",
+        splora_api::Network::Liquid => "liquid",
+        splora_api::Network::Testnet5 => "testnet5",
+        splora_api::Network::Xbt => "xbt",
+    }
+}
+
+pub fn switcher_labels() -> [&'static str; 5] {
+    splora_api::Network::DEFAULT_SWITCHER.map(switcher_label)
 }

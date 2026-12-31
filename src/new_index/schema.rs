@@ -1127,13 +1127,19 @@ impl ChainQuery {
             .collect()
     }
 
-    fn header_by_hash(&self, hash: &BlockHash) -> Option<HeaderEntry> {
+    pub fn header_by_hash(&self, hash: &BlockHash) -> Option<HeaderEntry> {
         self.store
             .indexed_headers
             .read()
             .unwrap()
             .header_by_blockhash(hash)
             .cloned()
+    }
+
+    /// On-wire header bytes: 164 for XBT v2, 80 for Bitcoin (and XBT SHA256d).
+    pub fn get_block_header_wire(&self, hash: &BlockHash) -> Option<Vec<u8>> {
+        let _timer = self.start_timer("get_block_header_wire");
+        Some(self.header_by_hash(hash)?.wire_bytes())
     }
 
     // Get the height of a blockhash, only if its part of the best chain
@@ -1320,17 +1326,13 @@ impl ChainQuery {
     }
 
     #[cfg(not(feature = "liquid"))]
-    pub fn get_merkleblock_proof(&self, txid: &Txid) -> Option<MerkleBlock> {
+    pub fn get_merkleblock_proof(&self, txid: &Txid) -> Option<(HeaderEntry, MerkleBlock)> {
         let _timer = self.start_timer("get_merkleblock_proof");
         let blockid = self.tx_confirming_block(txid)?;
         let headerentry = self.header_by_hash(&blockid.hash)?;
         let block_txids = self.get_block_txids(&blockid.hash)?;
-
-        Some(MerkleBlock::from_header_txids_with_predicate(
-            headerentry.header(),
-            &block_txids,
-            |t| t == txid,
-        ))
+        let merkleblock = merkleblock_from_indexed_header(&headerentry, &block_txids, txid);
+        Some((headerentry, merkleblock))
     }
 
     #[cfg(feature = "liquid")]
@@ -1347,6 +1349,17 @@ impl ChainQuery {
     pub fn asset_history_txids(&self, asset_id: &AssetId, limit: usize) -> Vec<(Txid, BlockId)> {
         self._history_txids(b'I', asset_id.as_byte_array(), limit)
     }
+}
+
+#[cfg(not(feature = "liquid"))]
+fn merkleblock_from_indexed_header(
+    entry: &HeaderEntry,
+    block_txids: &[Txid],
+    match_txid: &Txid,
+) -> MerkleBlock {
+    // rust-bitcoin MerkleBlock stores the 80-byte prefix. REST serializes
+    // `entry.wire_bytes()` and looks up height by `entry.hash()`.
+    MerkleBlock::from_header_txids_with_predicate(entry.header(), block_txids, |t| t == match_txid)
 }
 
 fn apply_utxo_delta<I>(

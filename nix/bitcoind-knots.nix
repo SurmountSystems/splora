@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Unlicense
 #
 # Bitcoin Knots v29.5.1.knots20260508 bitcoind for XBT on the splora
-# appliance. Source is the GitHub archive for commit
-# b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1. This tree does not vendor C.
+# appliance. Source is fetchFromGitHub for bitcoinknots/bitcoin commit
+# b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1 (tag v29.5.1.knots20260508).
+# This tree does not vendor C.
 #
 # CMake flags follow nix/bitcoind.nix (BUILD_GUI, ENABLE_WALLET,
 # BUILD_BENCH, WITH_ZMQ, BUILD_TESTS, BUILD_FUZZ_BINARY, BUILD_GUI_TESTS,
@@ -12,12 +13,12 @@
 # pkgs.secp256k1 stays in buildInputs. Wallet is off, so no BDB/SQLite.
 # Knots 29 has no ENABLE_IPC; WITH_MULTIPROCESS stays off in upstream CMake.
 #
-# Sampled tarball SHA-256 (2026-12-29) of
-# https://github.com/bitcoinknots/bitcoin/archive/b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1.tar.gz
+# hash is the unpacked fetchFromGitHub NAR SRI from
+# /tmp/s5-daemons-prefetch.log on surmount-2 (SAMPLED_knots, 2026-12-31).
 {
   lib,
   stdenv,
-  fetchurl,
+  fetchFromGitHub,
   cmake,
   pkg-config,
   python3,
@@ -44,9 +45,11 @@ stdenv.mkDerivation {
   pname = "bitcoind-knots";
   version = "29.5.1.knots20260508";
 
-  src = fetchurl {
-    url = "https://github.com/bitcoinknots/bitcoin/archive/b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1.tar.gz";
-    sha256 = "1aa37d87d35657c88d96e2bf9c0a2e5adceb512e9d7938fa7db2a8582a9bda3f";
+  src = fetchFromGitHub {
+    owner = "bitcoinknots";
+    repo = "bitcoin";
+    rev = "b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1";
+    hash = "sha256-y/3oX9RytUJ5zjwBZ1kFW/efvBPN+XBomWL0/wRfAI4=";
   };
 
   nativeBuildInputs = [

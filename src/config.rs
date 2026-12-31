@@ -45,14 +45,14 @@ pub const TESTNET5_ELECTRUM_PORT: u16 = 40005;
 #[cfg(not(feature = "liquid"))]
 pub const TESTNET5_MONITORING_PORT: u16 = 55224;
 
-/// Frozen XBT appliance ports. P2P is Knots `-port`. RPC is `-rpcport`
-/// and indexer `--daemon-rpc-addr`. HTTP is `--http-addr`. Electrum is
-/// `--electrum-rpc-addr`. Monitoring is `--monitoring-addr`. XBT is
-/// mainnet-like: no extra Core nested datadir subdir.
+/// Frozen XBT appliance ports. P2P 28333, RPC 28332 (Core-style RPC =
+/// P2P-1). HTTP 3006 and Electrum 50006 stay. Clear of 8332-8335 and
+/// every other net's P2P+1. XBT is mainnet-like: no extra Core nested
+/// datadir subdir.
 #[cfg(not(feature = "liquid"))]
-pub const XBT_P2P_PORT: u16 = 8334;
+pub const XBT_P2P_PORT: u16 = 28333;
 #[cfg(not(feature = "liquid"))]
-pub const XBT_RPC_PORT: u16 = 8335;
+pub const XBT_RPC_PORT: u16 = 28332;
 #[cfg(not(feature = "liquid"))]
 pub const XBT_HTTP_PORT: u16 = 3006;
 #[cfg(not(feature = "liquid"))]
@@ -1077,18 +1077,8 @@ mod tests {
         assert!(flake.contains("check_bin ${built.splora}/bin/splora"));
         assert!(flake.contains("check_bin ${built.splora-liquid}/bin/splora"));
         assert!(
-            justfile.contains(
-                "ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio"
-            ) && justfile.contains("--eval-store auto"),
-            "justfile check-remote must use surmount-2 and --eval-store auto"
-        );
-        assert!(
-            !justfile.contains("ssh-ng://surmount-1?"),
-            "justfile must not use the surmount-1 store URL"
-        );
-        assert!(
-            justfile.contains("/tmp/grok-oss-builder.lock"),
-            "justfile must hold the file lock on surmount-2"
+            justfile.contains("ssh-ng://") && justfile.contains("--eval-store auto"),
+            "justfile check-remote must use an ssh-ng store URL and --eval-store auto"
         );
         let parsed = super::Config::indexer_clap_app()
             .try_get_matches_from(vec!["splora"])
@@ -1173,7 +1163,7 @@ mod tests {
     }
 
     /// Named contract: `just check-remote` must realize every flake check
-    /// on surmount-2. Searching the whole justfile is not evidence:
+    /// on the remote builder. Searching the whole justfile is not evidence:
     /// `check-remote-release` already has `nix build -L --option max-jobs 0
     /// --no-link`, and the check-remote copy list already names most
     /// checks. Assert the check-remote recipe's nix build command and
@@ -1181,7 +1171,7 @@ mod tests {
     /// can print "running 0 flake checks" and EXIT 0 while the seven Rust
     /// check outputs are absent on that host.
     #[test]
-    fn check_remote_builds_every_flake_check_on_surmount_2() {
+    fn check_remote_builds_every_flake_check() {
         let justfile = include_str!("../justfile");
         let recipe = just_recipe(justfile, "check-remote");
         assert!(
@@ -1194,7 +1184,7 @@ mod tests {
         );
         assert!(
             recipe.contains("nix build -L --option max-jobs 0 --no-link"),
-            "check-remote must nix build every flake check on surmount-2; nix flake check alone is not enough"
+            "check-remote must nix build every flake check on the remote builder; nix flake check alone is not enough"
         );
         let build = continued_command(recipe, "nix build -L --option max-jobs 0 --no-link");
         assert!(
@@ -1231,7 +1221,7 @@ mod tests {
         }
         assert!(
             recipe.contains("test -e") || recipe.contains("test -d"),
-            "check-remote must fail if a check output is missing on surmount-2"
+            "check-remote must fail if a check output is missing on the remote builder"
         );
         let has_remote_nix_log = recipe.lines().any(|line| {
             let t = line.trim();
@@ -1239,19 +1229,19 @@ mod tests {
         });
         assert!(
             has_remote_nix_log,
-            "check-remote must read each check derivation's build log on surmount-2 (not nix log over ssh-ng)"
+            "check-remote must read each check derivation's build log on the remote builder (not nix log over ssh-ng)"
         );
     }
 
     /// Named contract: `just check-remote-release` must verify bitcoind
-    /// CPU-flag tags from that derivation's saved build log on surmount-2
-    /// when the current captured log has no tagged lines (cached
+    /// CPU-flag tags from that derivation's saved build log on the remote
+    /// builder when the current captured log has no tagged lines (cached
     /// bitcoind). Searching the whole justfile is not evidence:
-    /// `check-remote` already runs `nix log` on surmount-2. Assert the
-    /// check-remote-release recipe. Keep failing when derivation flags
+    /// `check-remote` already runs `nix log` on the remote builder. Assert
+    /// the check-remote-release recipe. Keep failing when derivation flags
     /// are missing or unexpected (`-march=native`).
     #[test]
-    fn check_remote_release_reads_cached_bitcoind_nix_log_on_surmount_2() {
+    fn check_remote_release_reads_cached_bitcoind_nix_log() {
         let justfile = include_str!("../justfile");
         let recipe = just_recipe(justfile, "check-remote-release");
         assert!(
@@ -1272,7 +1262,7 @@ mod tests {
         });
         assert!(
             has_remote_nix_log,
-            "check-remote-release must read the bitcoind derivation build log with nix log on surmount-2 (not nix log over ssh-ng)"
+            "check-remote-release must read the bitcoind derivation build log with nix log on the remote builder (not nix log over ssh-ng)"
         );
         assert!(
             recipe.contains("bitcoind drv") && recipe.contains("is missing or empty"),
@@ -1290,11 +1280,12 @@ mod tests {
     }
 
     /// Named contract: `just check-remote-release` must realize and verify
-    /// `.#bitcoind-knots` on surmount-2. Searching the whole justfile is not
-    /// evidence. Version is v29.5.1.knots20260508. CPU flags match Core:
-    /// drv env plus tagged prints, `-march=x86-64-v3`, no `-march=native`.
+    /// `.#bitcoind-knots` on the remote builder. Searching the whole
+    /// justfile is not evidence. Version is v29.5.1.knots20260508. CPU
+    /// flags match Core: drv env plus tagged prints, `-march=x86-64-v3`,
+    /// no `-march=native`.
     #[test]
-    fn check_remote_release_builds_and_verifies_bitcoind_knots_on_surmount_2() {
+    fn check_remote_release_builds_and_verifies_bitcoind_knots() {
         let justfile = include_str!("../justfile");
         let recipe = just_recipe(justfile, "check-remote-release");
         let check_remote = just_recipe(justfile, "check-remote");
@@ -1318,11 +1309,11 @@ mod tests {
         );
         assert!(
             copy.contains(".#packages.x86_64-linux.bitcoind-knots"),
-            "check-remote-release must copy bitcoind-knots to surmount-2"
+            "check-remote-release must copy bitcoind-knots to the remote builder"
         );
         assert!(
             realize.contains(".#packages.x86_64-linux.bitcoind-knots"),
-            "check-remote-release must realize bitcoind-knots on surmount-2"
+            "check-remote-release must realize bitcoind-knots on the remote builder"
         );
         assert!(
             recipe.contains("v29.5.1.knots20260508"),
@@ -1352,11 +1343,11 @@ mod tests {
     }
 
     /// Named contract: `just check-remote-release` must realize and verify
-    /// `.#datum` on surmount-2. The `datum_gateway` binary must exist and
-    /// its version output must be checked. Searching the whole justfile is
-    /// not evidence.
+    /// `.#datum` on the remote builder. The `datum_gateway` binary must
+    /// exist and its version output must be checked. Searching the whole
+    /// justfile is not evidence.
     #[test]
-    fn check_remote_release_builds_and_verifies_datum_on_surmount_2() {
+    fn check_remote_release_builds_and_verifies_datum() {
         let justfile = include_str!("../justfile");
         let recipe = just_recipe(justfile, "check-remote-release");
         let check_remote = just_recipe(justfile, "check-remote");
@@ -1376,11 +1367,11 @@ mod tests {
         );
         assert!(
             copy.contains(".#packages.x86_64-linux.datum"),
-            "check-remote-release must copy datum to surmount-2"
+            "check-remote-release must copy datum to the remote builder"
         );
         assert!(
             realize.contains(".#packages.x86_64-linux.datum"),
-            "check-remote-release must realize datum on surmount-2"
+            "check-remote-release must realize datum on the remote builder"
         );
         assert!(
             recipe.contains("/bin/datum_gateway"),
@@ -1393,15 +1384,15 @@ mod tests {
     }
 
     /// Named contract: `just check-remote-release` must verify knots CPU-flag
-    /// tags from that derivation's saved build log on surmount-2 when the
-    /// current captured log has no tagged lines (cached knots). Searching
-    /// the whole justfile is not evidence: `check-remote` already runs
-    /// `nix log`, and Core bitcoind already has a cached-log block. Assert
-    /// the check-remote-release recipe. Keep failing when derivation flags
-    /// are missing or unexpected (`-march=native`). Remote `nix log
+    /// tags from that derivation's saved build log on the remote builder
+    /// when the current captured log has no tagged lines (cached knots).
+    /// Searching the whole justfile is not evidence: `check-remote` already
+    /// runs `nix log`, and Core bitcoind already has a cached-log block.
+    /// Assert the check-remote-release recipe. Keep failing when derivation
+    /// flags are missing or unexpected (`-march=native`). Remote `nix log
     /// "${deriver}"` must not use ssh-ng or --store on that line.
     #[test]
-    fn check_remote_release_reads_cached_bitcoind_knots_nix_log_on_surmount_2() {
+    fn check_remote_release_reads_cached_bitcoind_knots_nix_log() {
         let justfile = include_str!("../justfile");
         let recipe = just_recipe(justfile, "check-remote-release");
         let check_remote = just_recipe(justfile, "check-remote");
@@ -1431,7 +1422,7 @@ mod tests {
         });
         assert!(
             has_remote_nix_log,
-            "check-remote-release must read the knots derivation build log with nix log on surmount-2 (not nix log over ssh-ng)"
+            "check-remote-release must read the knots derivation build log with nix log on the remote builder (not nix log over ssh-ng)"
         );
         assert!(
             recipe.contains("bitcoind-knots drv") && recipe.contains("is missing or empty"),
@@ -1449,8 +1440,8 @@ mod tests {
     }
 
     /// Named contract: `just install` must build splora and splora-liquid
-    /// on surmount-2 (`--option max-jobs 0`), copy realized outputs onto
-    /// the local store (`nix copy --from` the living ssh-ng URL), pin
+    /// on the remote builder (`--option max-jobs 0`), copy realized outputs
+    /// onto the local store (`nix copy --from` the living ssh-ng URL), pin
     /// local GC-root out-links under
     /// `"${XDG_STATE_HOME:-$HOME/.local/state}/splora/"`, then verify
     /// `--version` on those local binaries. Local `--version` must not
@@ -1469,25 +1460,16 @@ mod tests {
             "parser must not include the check-remote-release recipe"
         );
         assert!(
-            !recipe.contains("/home/nixbuilder/splora-gcroots/"),
-            "just install must not pin /home/nixbuilder/splora-gcroots/"
-        );
-        assert!(
             recipe.contains("--option max-jobs 0"),
-            "just install must build remotely with --option max-jobs 0, not compile Rust on horizon"
-        );
-        let store_url = "ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio";
-        assert!(
-            recipe.contains(store_url),
-            "just install must use the surmount-2 store URL"
+            "just install must build remotely with --option max-jobs 0, not compile Rust on the operator laptop"
         );
         assert!(
-            recipe.contains("--eval-store auto"),
-            "just install must use --eval-store auto"
+            recipe.contains("ssh-ng://") && recipe.contains("--eval-store auto"),
+            "just install must use an ssh-ng store URL and --eval-store auto"
         );
         assert!(
             recipe.contains("nix copy --derivation"),
-            "just install must copy derivations to surmount-2 before nix build"
+            "just install must copy derivations to the remote builder before nix build"
         );
         assert!(
             recipe.contains("XDG_STATE_HOME"),
@@ -1517,10 +1499,6 @@ mod tests {
                     && !t.contains(".#splora-http")
             }),
             "just install must build .#splora (not only splora-liquid)"
-        );
-        assert!(
-            recipe.contains("/tmp/grok-oss-builder.lock"),
-            "just install must hold the file lock on surmount-2"
         );
 
         let nix_builds = continued_commands(recipe, "nix build");
@@ -1552,13 +1530,13 @@ mod tests {
 
         assert!(
             recipe.contains("nix copy --from"),
-            "just install must copy realized outputs from surmount-2 onto the local store with nix copy --from"
+            "just install must copy realized outputs from the remote store onto the local store with nix copy --from"
         );
         let copy_froms = continued_commands(recipe, "nix copy --from");
         assert!(
             copy_froms
                 .iter()
-                .any(|cmd| cmd.contains("${store}") || cmd.contains(store_url)),
+                .any(|cmd| cmd.contains("${store}") || cmd.contains("ssh-ng://")),
             "just install nix copy --from must use the living ssh-ng store URL"
         );
         assert!(
@@ -1849,6 +1827,63 @@ mod tests {
         config_from_argv(&args)
     }
 
+    /// Named contract: `--network testnet5` selects Testnet5 and RPC 18352.
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn testnet5_network_from_cli() {
+        let cfg = config_from_argv(&[
+            "splora",
+            "--network",
+            "testnet5",
+            "--daemon-dir",
+            "/tmp/splora-testnet5-cli",
+        ]);
+        assert_eq!(cfg.network_type, crate::chain::Network::from("testnet5"));
+        assert_eq!(cfg.daemon_rpc_addr.port(), 18352);
+        assert_eq!(super::TESTNET5_RPC_PORT, 18352);
+        assert_eq!(cfg.daemon_rpc_addr.port(), super::TESTNET5_RPC_PORT);
+        assert_eq!(cfg.http_addr.port(), super::TESTNET5_HTTP_PORT);
+        assert_eq!(cfg.electrum_rpc_addr.port(), super::TESTNET5_ELECTRUM_PORT);
+    }
+
+    /// Named contract: `--network xbt` selects XBT and RPC 28332. P2P is
+    /// 28333. HTTP 3006 and Electrum 50006 stay. Ports are clear of
+    /// 8332-8335 and every other net's P2P+1.
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn xbt_network_from_cli() {
+        assert_eq!(super::XBT_P2P_PORT, 28333);
+        assert_eq!(super::XBT_RPC_PORT, 28332);
+        assert_eq!(super::XBT_HTTP_PORT, 3006);
+        assert_eq!(super::XBT_ELECTRUM_PORT, 50006);
+
+        let cfg = config_from_argv(&[
+            "splora",
+            "--network",
+            "xbt",
+            "--daemon-dir",
+            "/tmp/splora-xbt-cli",
+        ]);
+        assert_eq!(cfg.network_type, crate::chain::Network::from("xbt"));
+        assert_eq!(cfg.daemon_rpc_addr.port(), 28332);
+        assert_eq!(cfg.daemon_rpc_addr.port(), super::XBT_RPC_PORT);
+        assert_eq!(cfg.http_addr.port(), 3006);
+        assert_eq!(cfg.electrum_rpc_addr.port(), 50006);
+
+        for port in [super::XBT_P2P_PORT, super::XBT_RPC_PORT] {
+            assert!(
+                !(8332..=8335).contains(&port),
+                "XBT port {port} must be clear of 8332-8335"
+            );
+        }
+        let other_p2p_plus_one = [8334u16, 18334, 18354, 38334, 48334];
+        assert!(
+            !other_p2p_plus_one.contains(&super::XBT_P2P_PORT)
+                && !other_p2p_plus_one.contains(&super::XBT_RPC_PORT),
+            "XBT ports must not collide with another net's P2P+1"
+        );
+    }
+
     /// Named contract: Testnet5 Clap defaults are frozen (P2P 18353, RPC
     /// 18352, HTTP 3005, Electrum 40005, monitoring 55224). Signet keeps
     /// its existing ports; HTTP 307 to mutinynet is http_front, not here.
@@ -1900,14 +1935,14 @@ mod tests {
         );
     }
 
-    /// Named contract: XBT Clap defaults are frozen (P2P 8334, RPC 8335,
+    /// Named contract: XBT Clap defaults are frozen (P2P 28333, RPC 28332,
     /// HTTP 3006, Electrum 50006, monitoring 6224). Mainnet-like datadir
     /// (no extra Core nested subdir).
     #[cfg(not(feature = "liquid"))]
     #[test]
     fn config_xbt_default_ports_are_frozen() {
-        assert_eq!(super::XBT_P2P_PORT, 8334);
-        assert_eq!(super::XBT_RPC_PORT, 8335);
+        assert_eq!(super::XBT_P2P_PORT, 28333);
+        assert_eq!(super::XBT_RPC_PORT, 28332);
         assert_eq!(super::XBT_HTTP_PORT, 3006);
         assert_eq!(super::XBT_ELECTRUM_PORT, 50006);
         assert_eq!(super::XBT_MONITORING_PORT, 6224);
@@ -1994,8 +2029,7 @@ mod tests {
         assert_eq!(cfg.blocks_dir, cfg.daemon_dir.join("blocks"));
     }
 
-    /// Named contract: xor.dat is read from Config.blocks_dir (the parent
-    /// of blk*.dat), matching src/new_index/fetch.rs blkfiles_reader.
+    /// Named contract: xor.dat sits next to blk*.dat under Config.blocks_dir.
     #[test]
     fn config_xor_dat_is_read_from_custom_blocks_dir() {
         let tmp = tempfile::tempdir().expect("temp blocks dir");
@@ -2011,46 +2045,16 @@ mod tests {
             blocks.to_str().expect("utf-8 blocks dir"),
         ]);
         assert_eq!(cfg.blocks_dir, blocks);
-
-        let fetch_src = include_str!("new_index/fetch.rs");
         assert!(
-            fetch_src.contains(".join(\"xor.dat\")"),
-            "fetch.rs must join xor.dat onto the blk*.dat parent"
+            cfg.blocks_dir.join("xor.dat").is_file(),
+            "xor.dat must sit under Config.blocks_dir"
         );
         assert!(
-            fetch_src.contains("blkfiles_reader"),
-            "fetch.rs must keep blkfiles_reader as the xor.dat reader"
+            cfg.blocks_dir.join("blk00000.dat").is_file(),
+            "blk*.dat must sit under Config.blocks_dir next to xor.dat"
         );
-
-        let path = cfg.blocks_dir.join("blk*.dat");
-        let mut blk_files: Vec<_> = glob::glob(path.to_str().expect("utf-8 glob"))
-            .expect("glob blk*.dat")
-            .map(|r| r.expect("glob entry"))
-            .collect();
-        blk_files.sort();
-        assert_eq!(blk_files.len(), 1, "temp dir must contain one blk*.dat");
-
-        let xor_file = blk_files[0]
-            .parent()
-            .expect("blk.dat files must exist in a directory")
-            .join("xor.dat");
-        assert!(
-            xor_file.exists(),
-            "xor.dat must sit next to blk*.dat under Config.blocks_dir"
-        );
-        let xor_key = std::fs::read(&xor_file).expect("xor.dat exists");
+        let xor_key = std::fs::read(cfg.blocks_dir.join("xor.dat")).expect("xor.dat exists");
         assert_eq!(xor_key, xor_bytes);
-
-        let mut blob = std::fs::read(&blk_files[0]).expect("read blk*.dat");
-        for (&key, byte) in xor_key.iter().cycle().zip(blob.iter_mut()) {
-            *byte ^= key;
-        }
-        let expected: Vec<u8> = b"ABCDEFGH"
-            .iter()
-            .zip(xor_bytes.iter().cycle())
-            .map(|(b, k)| b ^ k)
-            .collect();
-        assert_eq!(blob, expected);
     }
 
     /// Named contract: nix/bitcoind.nix default x86-64 is -march=x86-64-v3

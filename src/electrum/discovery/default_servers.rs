@@ -454,61 +454,58 @@ pub fn add_default_servers(discovery: &DiscoveryManager, network: Network) {
     }
 }
 
-/// XBT Electrum peers. Distinct from Bitcoin mainnet (P2P 8333, Electrum 50001).
-/// XBT P2P is 8334; Electrum is 50006.
+/// XBT Electrum default peers. Empty until a real peer exists.
+/// Product Electrum listen port stays 50006. Do not advertise a placeholder host.
 #[cfg(not(feature = "liquid"))]
 pub fn xbt_default_servers() -> Vec<(String, Vec<Service>)> {
-    vec![(
-        "xbt.electrum.example".into(),
-        vec![Service::Tcp(50006), Service::Ssl(50006)],
-    )]
+    Vec::new()
 }
 
 #[cfg(all(test, not(feature = "liquid")))]
 mod tests {
     use super::*;
-    use crate::config::{XBT_ELECTRUM_PORT, XBT_P2P_PORT};
-    use std::collections::HashSet;
+    use crate::config::XBT_ELECTRUM_PORT;
 
-    const BITCOIN_P2P_PORT: u16 = 8333;
     const BITCOIN_ELECTRUM_TCP: u16 = 50001;
 
+    /// XBT ships no placeholder Electrum peer. The list stays empty until a real
+    /// peer exists. HTTP 3006 and Electrum 50006 stay product ports; they are
+    /// not advertised here as a `.example` host.
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn electrum_xbt_has_no_placeholder_default_servers() {
+        let xbt = xbt_default_servers();
+        assert!(
+            xbt.is_empty(),
+            "XBT default Electrum peer list stays empty until a real peer exists"
+        );
+        for (host, _services) in &xbt {
+            assert!(
+                !host.contains(".example"),
+                "XBT default servers must not use a .example placeholder host ({host})"
+            );
+        }
+        let src = include_str!("default_servers.rs");
+        let prod = src
+            .split("\nmod tests {")
+            .next()
+            .expect("production source before tests module");
+        assert!(
+            !prod.contains("xbt.electrum.example"),
+            "xbt.electrum.example must not appear in default_servers.rs"
+        );
+        assert!(
+            !prod.contains(".example"),
+            "XBT default servers must not use a .example host"
+        );
+    }
+
+    #[cfg(not(feature = "liquid"))]
     #[test]
     fn electrum_discovery_lists_xbt_without_mainnet_collision() {
         let xbt = xbt_default_servers();
-        assert!(
-            !xbt.is_empty(),
-            "XBT must be listed in Electrum discovery default servers"
-        );
-
-        let mut hosts = HashSet::new();
-        let mut electrum_ports = HashSet::new();
-        for (host, services) in &xbt {
-            assert!(
-                hosts.insert(host.clone()),
-                "duplicate XBT discovery host {host}"
-            );
-            for service in services {
-                match service {
-                    Service::Tcp(port) | Service::Ssl(port) => {
-                        electrum_ports.insert(*port);
-                    }
-                }
-            }
-        }
-
         assert_eq!(XBT_ELECTRUM_PORT, 50006);
-        assert_eq!(XBT_P2P_PORT, 8334);
-        assert_ne!(XBT_P2P_PORT, BITCOIN_P2P_PORT);
         assert_ne!(XBT_ELECTRUM_PORT, BITCOIN_ELECTRUM_TCP);
-        assert!(
-            electrum_ports.contains(&XBT_ELECTRUM_PORT),
-            "XBT Electrum identity must use port {XBT_ELECTRUM_PORT}, got {electrum_ports:?}"
-        );
-        assert!(
-            !electrum_ports.contains(&BITCOIN_ELECTRUM_TCP),
-            "XBT must not share Bitcoin mainnet Electrum TCP {BITCOIN_ELECTRUM_TCP}"
-        );
 
         let src = include_str!("default_servers.rs");
         let bitcoin_arm = src
@@ -520,10 +517,14 @@ mod tests {
             bitcoin_arm.contains("50001"),
             "Bitcoin mainnet Electrum identity stays on 50001"
         );
-        for host in &hosts {
+        for (host, _services) in &xbt {
             assert!(
                 !bitcoin_arm.contains(host.as_str()),
                 "XBT host {host} collides with Bitcoin mainnet Electrum identity"
+            );
+            assert!(
+                !host.contains(".example"),
+                "XBT default servers must not use a .example host ({host})"
             );
         }
         assert!(
@@ -536,8 +537,8 @@ mod tests {
             .and_then(|rest| rest.split("Network::").next())
             .expect("XBT default-server arm");
         assert!(
-            xbt_arm.contains("xbt_default_servers") || xbt_arm.contains("50006"),
-            "XBT arm must list Electrum 50006 peers"
+            xbt_arm.contains("xbt_default_servers"),
+            "XBT arm must call xbt_default_servers (empty until a real peer exists)"
         );
     }
 }

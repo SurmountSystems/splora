@@ -38,9 +38,14 @@ lazy_static! {
     pub static ref XBT_GENESIS: BlockHash =
         blockhash("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f");
     /// Block hash of height [`XBT_LAST_SHA256D_HEIGHT`].
+    /// Knots `src/test/data/block_header_v2.json` at
+    /// `b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1` is synthetic (height 840000).
+    /// No in-tree Knots/Core JSON carries 961639/961640 wire bytes, so these
+    /// checkpoints stay hash-only.
     pub static ref XBT_LAST_SHA256D_HASH: BlockHash =
         blockhash("00000000000000000001bbc439e13f749dca850d32c7a2834165338713027e65");
-    /// Block hash of height [`XBT_FIRST_BLAKE2B_HEIGHT`].
+    /// Block hash of height [`XBT_FIRST_BLAKE2B_HEIGHT`]. Hash-only; see
+    /// [`XBT_LAST_SHA256D_HASH`].
     pub static ref XBT_FIRST_BLAKE2B_HASH: BlockHash =
         blockhash("0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18eeb");
 }
@@ -567,5 +572,32 @@ mod tests {
                 .unwrap();
         assert_eq!(last, *XBT_LAST_SHA256D_HASH);
         assert_eq!(first, *XBT_FIRST_BLAKE2B_HASH);
+    }
+
+    /// Named contract: Knots `block_header_v2.json` in this tree is absent,
+    /// so 961639/961640 stay hash-only. Do not invent 80-byte or 164-byte
+    /// wire constants for those heights.
+    #[test]
+    fn xbt_961639_961640_checkpoints_stay_hash_only() {
+        let src = include_str!("xbt_header.rs");
+        assert!(
+            src.contains(concat!(
+                "No in-tree Knots/Core JSON carries ",
+                "961639/961640 wire bytes"
+            )),
+            "keep the honest hash-only comment when no in-tree JSON exists"
+        );
+        assert!(
+            src.contains(concat!("checkpoints stay ", "hash-only")),
+            "961639/961640 must stay hash-only without in-tree header bytes"
+        );
+        assert_eq!(
+            XBT_LAST_SHA256D_HASH.to_string(),
+            "00000000000000000001bbc439e13f749dca850d32c7a2834165338713027e65"
+        );
+        assert_eq!(
+            XBT_FIRST_BLAKE2B_HASH.to_string(),
+            "0000000000000050c1e5f69672f459293be14f46e5a494e7a8c8541396f18eeb"
+        );
     }
 }

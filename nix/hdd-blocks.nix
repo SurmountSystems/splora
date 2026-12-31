@@ -4,8 +4,13 @@
 # Bitcoin Core 32.2 and Elements 23.3.3 append <net>/blocks (blocks on
 # mainnet-like chains) under -blocksdir. -datadir and -rpccookiefile stay
 # under /var/lib. Unknown network names fail the attr lookup; this file
-# does not invent aliases. tmpfilesRules never emits a line for the HDD
-# root itself.
+# does not invent aliases.
+#
+# tmpfilesRules never emits a line for the HDD root or for any nested
+# path under it. systemd-tmpfiles must not mkdir /mnt/hdd/... on the
+# root filesystem; that would hide an unmounted disk. Nested
+# <net>/blocks dirs are created in daemon ExecStartPre after
+# mountpoint -q succeeds.
 { lib }:
 let
   inherit (lib)
@@ -77,14 +82,9 @@ let
       [ ]
       parts;
 
-  tmpfilesRules =
-    hddRoot: nets:
-    unique (
-      concatMap (
-        net:
-        map (path: "d ${path} 0750 ${daemonOwner net} ${daemonOwner net} -") (nestedDirTree hddRoot net)
-      ) nets
-    );
+  # Empty on purpose: do not tmpfiles d /mnt/hdd or /mnt/hdd/... .
+  # ExecStartPre mkdir after mountpoint -q.
+  tmpfilesRules = _hddRoot: _nets: [ ];
 
   normalizePath = p: if p == "/" then "/" else removeSuffix "/" p;
 
@@ -107,8 +107,10 @@ in
   defaultHddRoot = "/mnt/hdd";
   inherit
     nestedBlocksSubdir
+    daemonOwner
     daemonBlocksdir
     indexerBlocksDir
+    nestedDirTree
     tmpfilesRules
     pathsOverlapDb
     ;

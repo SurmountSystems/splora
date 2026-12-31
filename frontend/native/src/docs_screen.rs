@@ -35,7 +35,7 @@ pub fn docs_screen_text() -> String {
         "/mutinynet",
         "/liquid",
         "/xbt",
-        "/signet is HTTP 307 to /mutinynet, not a sixth chain.",
+        "/signet is HTTP 307 to /mutinynet, not an indexer backend.",
         "Routes",
         "GET /api/v1/ws",
         "GET /blocks/tip/hash",
@@ -163,10 +163,14 @@ mod tests {
             "docs must list /testnet5 before /testnet: {text}"
         );
         assert!(
-            lines.iter().any(|line| *line
-                == "/signet is HTTP 307 to /mutinynet, not a sixth chain."
-                || line.contains("HTTP 307 to /mutinynet")),
+            lines
+                .iter()
+                .any(|line| line.contains("HTTP 307 to /mutinynet")),
             "docs screen text must keep signet as HTTP 307 to /mutinynet: {text}"
+        );
+        assert!(
+            !text.contains("not a sixth chain"),
+            "docs must not call signet a sixth chain; Network::ALL has seven indexer prefixes: {text}"
         );
         assert!(
             !lines.contains(&"/signet"),
@@ -189,6 +193,10 @@ mod tests {
         assert!(
             text.contains("HTTP 307 to /mutinynet"),
             "docs screen must keep signet as HTTP 307 to /mutinynet: {text}"
+        );
+        assert!(
+            !text.contains("not a sixth chain"),
+            "docs must not call signet a sixth chain; Network::ALL has seven indexer prefixes: {text}"
         );
         assert!(
             !lines.contains(&"/signet"),

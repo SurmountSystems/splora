@@ -751,34 +751,63 @@ pub fn testnet4_base_module_skip() {
     assert_base_module_skip("testnet4");
 }
 
-/// Testnet5 `loads the pools screen`.
-pub fn testnet5_pools_screen() {
-    assert_pools_screen_active();
-}
+/// Default painted switcher. Direct `/testnet5` and `/xbt` URLs still parse.
+pub const DEFAULT_SWITCHER: [&str; 5] = ["mainnet", "testnet", "testnet4", "signet", "liquid"];
 
-/// Testnet5 `loads the graphs screen`.
-pub fn testnet5_graphs_screen() {
-    assert_graphs_screen_active();
-}
+/// URL routing includes opt-in testnet5 and xbt. Signet is not a backend.
+pub const ALL_URL_NETWORKS: [&str; 7] = [
+    "mainnet",
+    "testnet",
+    "testnet4",
+    "testnet5",
+    "mutinynet",
+    "liquid",
+    "xbt",
+];
 
-/// Testnet5 BASE_MODULE skip.
-pub fn testnet5_base_module_skip() {
+/// Direct `/testnet5` URLs still parse. They are not a default painted
+/// switcher network.
+pub fn testnet5_opt_in_url_is_not_a_painted_switcher_network() {
+    assert!(
+        !DEFAULT_SWITCHER.contains(&"testnet5"),
+        "testnet5 is not a default painted switcher network"
+    );
+    assert!(
+        ALL_URL_NETWORKS.contains(&"testnet5"),
+        "direct /testnet5 URLs still parse"
+    );
     assert_base_module_skip("testnet5");
+    let hit = crate::search_address_match(
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+        "testnet5",
+    );
+    assert!(
+        hit.matches_address_shape,
+        "direct /testnet5 URLs still parse tb addresses"
+    );
+    assert!(hit.address_valid);
+    assert!(hit.offers_go_to);
 }
 
-/// Xbt `loads the pools screen`.
-pub fn xbt_pools_screen() {
-    assert_pools_screen_active();
-}
-
-/// Xbt `loads the graphs screen`.
-pub fn xbt_graphs_screen() {
-    assert_graphs_screen_active();
-}
-
-/// Xbt BASE_MODULE skip.
-pub fn xbt_base_module_skip() {
+/// Direct `/xbt` URLs still parse. They are not a default painted
+/// switcher network.
+pub fn xbt_opt_in_url_is_not_a_painted_switcher_network() {
+    assert!(
+        !DEFAULT_SWITCHER.contains(&"xbt"),
+        "xbt is not a default painted switcher network"
+    );
+    assert!(
+        ALL_URL_NETWORKS.contains(&"xbt"),
+        "direct /xbt URLs still parse"
+    );
     assert_base_module_skip("xbt");
+    let hit = crate::search_address_match("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "xbt");
+    assert!(
+        hit.matches_address_shape,
+        "direct /xbt URLs still parse bc addresses"
+    );
+    assert!(hit.address_valid);
+    assert!(hit.offers_go_to);
 }
 
 /// ChannelBoxComponent `should create`. LND REST graph plus channel-box INode.

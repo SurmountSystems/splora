@@ -79,7 +79,7 @@ pub fn docs_view_text() -> String {
         "/mutinynet",
         "/liquid",
         "/xbt",
-        "/signet is HTTP 307 to /mutinynet, not a sixth chain.",
+        "/signet is HTTP 307 to /mutinynet. Seven indexer prefixes exist; the painted switcher lists five appliance nets.",
         "Routes",
         "GET /api/v1/ws",
         "GET /blocks/tip/hash",

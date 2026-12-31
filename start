@@ -4,6 +4,7 @@
 DAEMON=bitcoin
 NETWORK=mainnet
 FEATURES=default
+DAEMON_DIR="${HOME}"
 DB_FOLDER=/electrs
 ASSET_DB_ARGS=()
 NODENAME=$(hostname|cut -d . -f1)
@@ -40,7 +41,8 @@ case "$(uname -s)" in
 	;;
 esac
 
-# which network? testnet5 before testnet so a prefix glob cannot swallow it.
+# which network? Case labels are exact matches, listed in USAGE order
+# (testnet5, testnet4, then testnet).
 case "${1}" in
 	mainnet)
 		THREADS=$((NPROC / 8))
@@ -70,6 +72,7 @@ case "${1}" in
 		NETWORK=xbt
 		THREADS=$((NPROC / 8))
 		CRONJOB_TIMING="21 4 * * *"
+		DAEMON_DIR="${HOME}/xbt"
 	;;
 	liquid)
 		DAEMON=elements
@@ -259,7 +262,7 @@ do
 		--features "${FEATURES}" \
 		-- \
 		--network "${NETWORK}" \
-		--daemon-dir "${HOME}" \
+		--daemon-dir "${DAEMON_DIR}" \
 		--db-dir "${DB_FOLDER}" \
 		"${ASSET_DB_ARGS[@]}" \
 		--main-loop-delay "${MAIN_LOOP_DELAY}" \

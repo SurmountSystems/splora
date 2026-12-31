@@ -243,33 +243,44 @@ fn testnet4_base_module_skip() {
 }
 
 #[test]
-fn testnet5_pools_screen() {
-    splora_frontend_shared::testnet5_pools_screen();
+fn prefix_default_switcher_is_five_appliance_nets() {
+    assert_eq!(
+        splora_frontend_shared::DEFAULT_SWITCHER,
+        ["mainnet", "testnet", "testnet4", "signet", "liquid"]
+    );
+    assert_eq!(splora_frontend_shared::DEFAULT_SWITCHER.len(), 5);
+    assert!(!splora_frontend_shared::DEFAULT_SWITCHER.contains(&"testnet5"));
+    assert!(!splora_frontend_shared::DEFAULT_SWITCHER.contains(&"xbt"));
 }
 
 #[test]
-fn testnet5_graphs_screen() {
-    splora_frontend_shared::testnet5_graphs_screen();
+fn prefix_all_still_includes_testnet5_and_xbt() {
+    assert_eq!(
+        splora_frontend_shared::ALL_URL_NETWORKS,
+        [
+            "mainnet",
+            "testnet",
+            "testnet4",
+            "testnet5",
+            "mutinynet",
+            "liquid",
+            "xbt",
+        ]
+    );
+    assert_eq!(splora_frontend_shared::ALL_URL_NETWORKS.len(), 7);
+    assert!(splora_frontend_shared::ALL_URL_NETWORKS.contains(&"testnet5"));
+    assert!(splora_frontend_shared::ALL_URL_NETWORKS.contains(&"xbt"));
+    assert!(!splora_frontend_shared::ALL_URL_NETWORKS.contains(&"signet"));
 }
 
 #[test]
-fn testnet5_base_module_skip() {
-    splora_frontend_shared::testnet5_base_module_skip();
+fn testnet5_opt_in_url_is_not_a_painted_switcher_network() {
+    splora_frontend_shared::testnet5_opt_in_url_is_not_a_painted_switcher_network();
 }
 
 #[test]
-fn xbt_pools_screen() {
-    splora_frontend_shared::xbt_pools_screen();
-}
-
-#[test]
-fn xbt_graphs_screen() {
-    splora_frontend_shared::xbt_graphs_screen();
-}
-
-#[test]
-fn xbt_base_module_skip() {
-    splora_frontend_shared::xbt_base_module_skip();
+fn xbt_opt_in_url_is_not_a_painted_switcher_network() {
+    splora_frontend_shared::xbt_opt_in_url_is_not_a_painted_switcher_network();
 }
 
 #[test]

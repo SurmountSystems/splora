@@ -148,23 +148,23 @@ pub use hashrate_graph::shows_the_hashrate_graph;
 pub use invalid_blinding_hex::invalid_blinding_data_hex_error;
 pub use language_cookie::language_cookie;
 pub use later_parity::{
-    calculator_base_module_skip, calculator_fiat_price_display, calculator_is_usable_on_desktop,
-    calculator_is_usable_on_mobile, dashboard_drop_websocket_reconnect, fiat_base_module_skip,
-    graphs_page_check_buttons_desktop, graphs_page_check_buttons_mobile,
-    graphs_page_check_buttons_tablet, graphs_page_mobile, hashrate_graph_widget,
-    later_difficulty_adjustment, later_graphs_page, later_graphs_screen, later_latest_adjustments,
-    later_mempool_blocks, later_mined_blocks, later_pools_pie_chart, later_pools_screen,
-    later_rbf_mobile_details, later_rbf_mobile_tracker, later_rbf_page, later_reward_stats,
-    latest_blocks_first, latest_blocks_second, lightning_channel_box, lightning_channel_close_box,
-    liquid_base_module_skip, liquidtestnet_base_module_skip, mainnet_base_module_skip,
-    mining_base_module_skip, mining_graph_block_fee_rates, mining_graph_block_fees,
-    mining_graph_block_rewards, mining_graph_block_sizes_and_weights,
+    ALL_URL_NETWORKS, DEFAULT_SWITCHER, calculator_base_module_skip, calculator_fiat_price_display,
+    calculator_is_usable_on_desktop, calculator_is_usable_on_mobile,
+    dashboard_drop_websocket_reconnect, fiat_base_module_skip, graphs_page_check_buttons_desktop,
+    graphs_page_check_buttons_mobile, graphs_page_check_buttons_tablet, graphs_page_mobile,
+    hashrate_graph_widget, later_difficulty_adjustment, later_graphs_page, later_graphs_screen,
+    later_latest_adjustments, later_mempool_blocks, later_mined_blocks, later_pools_pie_chart,
+    later_pools_screen, later_rbf_mobile_details, later_rbf_mobile_tracker, later_rbf_page,
+    later_reward_stats, latest_blocks_first, latest_blocks_second, lightning_channel_box,
+    lightning_channel_close_box, liquid_base_module_skip, liquidtestnet_base_module_skip,
+    mainnet_base_module_skip, mining_base_module_skip, mining_graph_block_fee_rates,
+    mining_graph_block_fees, mining_graph_block_rewards, mining_graph_block_sizes_and_weights,
     mining_graph_hashrate_and_difficulty, mining_graph_pools_dominance, mining_graph_pools_ranking,
     mining_pool_from_blocks, mining_pool_from_dashboard, pagination_3_pages_mobile,
     pagination_5_pages_desktop, rbf_desktop, signet_base_module_skip, signet_graphs_screen,
     signet_pools_screen, testnet4_base_module_skip, testnet4_graphs_screen, testnet4_pools_screen,
-    testnet5_base_module_skip, testnet5_graphs_screen, testnet5_pools_screen, xbt_base_module_skip,
-    xbt_graphs_screen, xbt_pools_screen,
+    testnet5_opt_in_url_is_not_a_painted_switcher_network,
+    xbt_opt_in_url_is_not_a_painted_switcher_network,
 };
 #[cfg(not(test))]
 pub use latest_adjustments::shows_the_latest_adjustments;

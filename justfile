@@ -91,11 +91,13 @@ toolchain-1-101-0:
     fi
 
 # Laptop cargo list. Matches flake checks that check-remote copies:
-# fmt, clippy --all-features --all-targets, nextest --all-features,
-# frontendShared / frontendWeb / frontendNative / frontendSploraApi
-# (fmt --all -- --check, clippy --all-targets -- -D warnings, nextest),
-# and craneToolchainVersions via toolchain-1-101-0. NixOS evals stay
-# on check-remote. frontendWeb clippy is host --all-targets only; it
+# fmt, clippy --all-targets (feature matrix plus --all-features),
+# Bitcoin-only nextest (default features, named check
+# sploraNextestBitcoinOnly), nextest --all-features, frontendShared /
+# frontendWeb / frontendNative / frontendSploraApi (fmt --all -- --check,
+# clippy --all-targets -- -D warnings, nextest), and
+# craneToolchainVersions via toolchain-1-101-0. NixOS evals stay on
+# check-remote. frontendWeb clippy is host --all-targets only; it
 # does not pass --target wasm32-unknown-unknown.
 check-local: toolchain-1-101-0
     cargo fmt --all --check
@@ -105,12 +107,14 @@ check-local: toolchain-1-101-0
     cargo check -F liquid
     cargo check -F electrum-discovery
     cargo check -F electrum-discovery,liquid
-    cargo clippy -- -D warnings
-    cargo clippy -F electrum-discovery -- -D warnings
-    cargo clippy -F liquid -- -D warnings
-    cargo clippy -F electrum-discovery,liquid -- -D warnings
-    cargo clippy --all -- -D warnings
+    cargo clippy --all-targets -- -D warnings
+    cargo clippy -F electrum-discovery --all-targets -- -D warnings
+    cargo clippy -F liquid --all-targets -- -D warnings
+    cargo clippy -F electrum-discovery,liquid --all-targets -- -D warnings
+    cargo clippy --all --all-targets -- -D warnings
     cargo clippy --all-features --all-targets -- -D warnings
+    cargo test --lib
+    cargo nextest run
     cargo test --lib --all-features
     cargo nextest run --all-features
     cargo fmt --all --check --manifest-path frontend/shared/Cargo.toml
@@ -200,7 +204,11 @@ check-remote:
             .#checks.x86_64-linux.bitcoindCpuFlags \
             .#checks.x86_64-linux.nixosHddBlockStorage \
             .#checks.x86_64-linux.nixosTestnet5OptIn \
-            .#checks.x86_64-linux.nixosXbtOptIn
+            .#checks.x86_64-linux.nixosXbtOptIn \
+            .#checks.x86_64-linux.nixosDatumUserAndCookie \
+            .#checks.x86_64-linux.nixosDaemonPortsPairwiseDistinct \
+            .#checks.x86_64-linux.nixosInstancesRejectUnknownKeys \
+            .#checks.x86_64-linux.sploraNextestBitcoinOnly
         nix build -L --option max-jobs 0 --no-link \
             --store "${store}" \
             --eval-store auto \
@@ -219,7 +227,11 @@ check-remote:
             .#checks.x86_64-linux.bitcoindCpuFlags \
             .#checks.x86_64-linux.nixosHddBlockStorage \
             .#checks.x86_64-linux.nixosTestnet5OptIn \
-            .#checks.x86_64-linux.nixosXbtOptIn
+            .#checks.x86_64-linux.nixosXbtOptIn \
+            .#checks.x86_64-linux.nixosDatumUserAndCookie \
+            .#checks.x86_64-linux.nixosDaemonPortsPairwiseDistinct \
+            .#checks.x86_64-linux.nixosInstancesRejectUnknownKeys \
+            .#checks.x86_64-linux.sploraNextestBitcoinOnly
         for attr in \
             .#checks.x86_64-linux.nextest \
             .#checks.x86_64-linux.clippy \
@@ -236,7 +248,11 @@ check-remote:
             .#checks.x86_64-linux.bitcoindCpuFlags \
             .#checks.x86_64-linux.nixosHddBlockStorage \
             .#checks.x86_64-linux.nixosTestnet5OptIn \
-            .#checks.x86_64-linux.nixosXbtOptIn
+            .#checks.x86_64-linux.nixosXbtOptIn \
+            .#checks.x86_64-linux.nixosDatumUserAndCookie \
+            .#checks.x86_64-linux.nixosDaemonPortsPairwiseDistinct \
+            .#checks.x86_64-linux.nixosInstancesRejectUnknownKeys \
+            .#checks.x86_64-linux.sploraNextestBitcoinOnly
         do
             out="$(nix build --option max-jobs 0 --no-link --print-out-paths \
                 --store "${store}" \
@@ -492,13 +508,17 @@ check-remote-release:
             )"
             printf '%s\n' "${bitcoind_nix_log}"
             echo "SPLORA_CHECK_REMOTE_RELEASE_NIX_LOG end ${deriver}"
-            c_tag="$(printf '%s\n' "${bitcoind_nix_log}" | grep -F 'SPLORA_BITCOIND_NIX_CFLAGS_COMPILE=' | tail -n 1 || true)"
-            cxx_tag="$(printf '%s\n' "${bitcoind_nix_log}" | grep -F 'SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE=' | tail -n 1 || true)"
+            # Tagged prints from this run's captured log first. nix log on
+            # surmount-2 only when that log has none (cached bitcoind).
+            # Do not treat SPLORA_BITCOIND_DRV_* env probe lines as tagged
+            # prints. Missing tags fail; do not hide them with drv flags.
+            c_tag="$(grep -E '^SPLORA_BITCOIND_NIX_CFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+            cxx_tag="$(grep -E '^SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
             if [ -z "${c_tag}" ]; then
-                c_tag="$(grep -F 'SPLORA_BITCOIND_NIX_CFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+                c_tag="$(printf '%s\n' "${bitcoind_nix_log}" | grep -E '^SPLORA_BITCOIND_NIX_CFLAGS_COMPILE=' | tail -n 1 || true)"
             fi
             if [ -z "${cxx_tag}" ]; then
-                cxx_tag="$(grep -F 'SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+                cxx_tag="$(printf '%s\n' "${bitcoind_nix_log}" | grep -E '^SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE=' | tail -n 1 || true)"
             fi
             if [ -z "${c_tag}" ] || [ -z "${cxx_tag}" ]; then
                 echo "bitcoind derivation build log missing SPLORA_BITCOIND_NIX_CFLAGS_COMPILE / SPLORA_BITCOIND_NIX_CXXFLAGS_COMPILE tagged prints" >&2
@@ -644,13 +664,17 @@ check-remote-release:
                     "bash -lc 'export BITCOIND_KNOTS_DERIVER=${deriver}; bash -s'")"
             printf '%s\n' "${nix_log_out}"
             echo "SPLORA_CHECK_REMOTE_RELEASE_NIX_LOG end ${deriver}"
-            c_tag="$(printf '%s\n' "${nix_log_out}" | grep -F 'SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE=' | tail -n 1 || true)"
-            cxx_tag="$(printf '%s\n' "${nix_log_out}" | grep -F 'SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE=' | tail -n 1 || true)"
+            # Tagged prints from this run's captured log first. nix log on
+            # surmount-2 only when that log has none (cached knots). Do not
+            # treat SPLORA_BITCOIND_KNOTS_DRV_* env probe lines as tagged
+            # prints. Missing tags fail; do not hide them with drv flags.
+            c_tag="$(grep -E '^SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+            cxx_tag="$(grep -E '^SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
             if [ -z "${c_tag}" ]; then
-                c_tag="$(grep -F 'SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+                c_tag="$(printf '%s\n' "${nix_log_out}" | grep -E '^SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE=' | tail -n 1 || true)"
             fi
             if [ -z "${cxx_tag}" ]; then
-                cxx_tag="$(grep -F 'SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE=' "${log}" | tail -n 1 || true)"
+                cxx_tag="$(printf '%s\n' "${nix_log_out}" | grep -E '^SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE=' | tail -n 1 || true)"
             fi
             if [ -z "${c_tag}" ] || [ -z "${cxx_tag}" ]; then
                 echo "bitcoind-knots derivation build log missing SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE / SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE tagged prints" >&2
@@ -733,8 +757,14 @@ install:
     #!/usr/bin/env bash
     set -euo pipefail
     cd "{{justfile_directory()}}"
+    mkdir -p .cache
+    epoch="$(date -u +%s)"
+    log=".cache/install-${epoch}.log"
     store='ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio'
     state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/splora/"
+    start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "SPLORA_INSTALL_START ${start}" | tee "${log}"
+    echo "SPLORA_INSTALL_LOG ${log}" | tee -a "${log}"
     file_lock_pid=""
     cleanup_file_lock() {
         if [ -n "${file_lock_pid}" ]; then
@@ -752,47 +782,62 @@ install:
     lock_line=""
     IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
     if [ "${lock_line}" != "LOCKED" ]; then
-        echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" >&2
+        echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
         exit 1
     fi
-    mkdir -p "${state_dir}"
-    nix copy --derivation --to "${store}" --eval-store auto \
-        .#splora \
-        .#splora-liquid
-    splora_out="$(nix build -L --option max-jobs 0 --no-link --print-out-paths \
-        --store "${store}" \
-        --eval-store auto \
-        .#splora)"
-    liquid_out="$(nix build -L --option max-jobs 0 --no-link --print-out-paths \
-        --store "${store}" \
-        --eval-store auto \
-        .#splora-liquid)"
-    case "${splora_out}" in
-        /nix/store/*) ;;
-        *)
-            echo "splora store path is not a nix store path: ${splora_out}" >&2
-            exit 1
-            ;;
-    esac
-    case "${liquid_out}" in
-        /nix/store/*) ;;
-        *)
-            echo "splora-liquid store path is not a nix store path: ${liquid_out}" >&2
-            exit 1
-            ;;
-    esac
-    copy_err="$(mktemp)"
-    if ! nix copy --from "${store}" "${splora_out}" "${liquid_out}" 2>"${copy_err}"; then
-        if grep -qi 'signature' "${copy_err}"; then
-            nix copy --from "${store}" --no-check-sigs "${splora_out}" "${liquid_out}"
-        else
-            cat "${copy_err}" >&2
-            rm -f "${copy_err}"
-            exit 1
+    echo "SPLORA_INSTALL_FILE_LOCK holding /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}"
+    set +e
+    {
+        set -euo pipefail
+        mkdir -p "${state_dir}"
+        nix copy --derivation --to "${store}" --eval-store auto \
+            .#splora \
+            .#splora-liquid
+        splora_out="$(nix build -L --option max-jobs 0 --no-link --print-out-paths \
+            --store "${store}" \
+            --eval-store auto \
+            .#splora)"
+        liquid_out="$(nix build -L --option max-jobs 0 --no-link --print-out-paths \
+            --store "${store}" \
+            --eval-store auto \
+            .#splora-liquid)"
+        case "${splora_out}" in
+            /nix/store/*) ;;
+            *)
+                echo "splora store path is not a nix store path: ${splora_out}" >&2
+                exit 1
+                ;;
+        esac
+        case "${liquid_out}" in
+            /nix/store/*) ;;
+            *)
+                echo "splora-liquid store path is not a nix store path: ${liquid_out}" >&2
+                exit 1
+                ;;
+        esac
+        echo "SPLORA_INSTALL_SPLORA ${splora_out}"
+        echo "SPLORA_INSTALL_SPLORA_LIQUID ${liquid_out}"
+        copy_err="$(mktemp)"
+        if ! nix copy --from "${store}" "${splora_out}" "${liquid_out}" 2>"${copy_err}"; then
+            if grep -qiE 'does not have a valid signature|signature mismatch|lacks a valid signature' "${copy_err}"; then
+                echo "signed nix copy failed; retrying with --no-check-sigs" >&2
+                cat "${copy_err}" >&2
+                nix copy --from "${store}" --no-check-sigs "${splora_out}" "${liquid_out}"
+            else
+                cat "${copy_err}" >&2
+                rm -f "${copy_err}"
+                exit 1
+            fi
         fi
-    fi
-    rm -f "${copy_err}"
-    nix build --out-link "${state_dir}splora" "${splora_out}"
-    nix build --out-link "${state_dir}splora-liquid" "${liquid_out}"
-    "${state_dir}splora/bin/splora" --version
-    "${state_dir}splora-liquid/bin/splora" --version
+        rm -f "${copy_err}"
+        nix build --out-link "${state_dir}splora" "${splora_out}"
+        nix build --out-link "${state_dir}splora-liquid" "${liquid_out}"
+        echo "SPLORA_INSTALL_SPLORA_VERSION $("${state_dir}splora/bin/splora" --version)"
+        echo "SPLORA_INSTALL_SPLORA_LIQUID_VERSION $("${state_dir}splora-liquid/bin/splora" --version)"
+    } 2>&1 | tee -a "${log}"
+    exit_code="${PIPESTATUS[0]}"
+    set -e
+    end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "SPLORA_INSTALL_END ${end}" | tee -a "${log}"
+    echo "SPLORA_INSTALL_EXIT ${exit_code}" | tee -a "${log}"
+    exit "${exit_code}"

@@ -20,9 +20,8 @@ This tree pins crates with `Cargo.lock` and fetches them from crates.io.
 
 Nix crane builds vendor crate sources from `Cargo.lock` and must not query
 a crate index after vendor. A prior `splora-deps` failure on nixbuilder
-was `Could not resolve host: index.crates.menhera.org` after vendor
-succeeded, because a retired workspace crates-io rewrite was inside crane
-`src`. That rewrite is gone.
+was a crate-index DNS failure after vendor succeeded, because a retired
+workspace crates-io rewrite was inside crane `src`. That rewrite is gone.
 
 Nix flakes only see git-tracked files. Agents do not stage. 2026-09-09
 `just check-remote` evaluated this flake. Untracked paths did not block
@@ -115,7 +114,7 @@ pages and dependency APIs were checked on 2026-08-31.
 (2026-07-22), and `max_version` **0.33.0-beta** (2026-02-23).
 `0.33.0-beta.0` is yanked. This lock pins bitcoin **0.32.102**.
 [crates.io nostr](https://crates.io/crates/nostr) **0.45.4** is on this
-lock after the 2026-09-09 Menhera refresh. Do not bump bitcoin to
+lock after the 2026-09-09 lock refresh. Do not bump bitcoin to
 0.33-beta.
 
 Published bitcoin **0.33.0-beta** does not drop the bech32 split with
@@ -212,7 +211,7 @@ Skip the older 0.2 copy. Unify is those hashes on 0.3, not a rocksdb or bitcoin 
 
 ## Pins after the 2026-08-31 lock refresh
 
-Blanket `cargo update` used the Menhera 7-day index. `idna` stayed **1.0.3**
+Blanket `cargo update` left `idna` at **1.0.3**
 and `idna_adapter` stayed **1.1.0**. `rocksdb` stayed **0.24.0** /
 `librocksdb-sys` **0.17.3+10.4.2**. The CLI `--db-block-cache-mb` default is
 still 24. That day's `idna_adapter` **1.1.0** unicode-rs hold is not the
@@ -251,7 +250,7 @@ rows (none are open on this lock):
 Direct crate bumps that closed rustsec rows:
 
 - `nostr` **0.45.4** (caret from 0.45.1; lock was 0.45.3 until the
-  2026-09-09 Menhera refresh). Drops wasm32 `instant`
+  2026-09-09 lock refresh). Drops wasm32 `instant`
   ([RUSTSEC-2024-0384](https://rustsec.org/advisories/RUSTSEC-2024-0384),
   accessed: 2026-08-31). Still carries the NIP-98 / NIP-44 patches from
   [RUSTSEC-2026-0216](https://rustsec.org/advisories/RUSTSEC-2026-0216)
@@ -261,8 +260,8 @@ Direct crate bumps that closed rustsec rows:
 - `prometheus` **0.14.0** with **default features off**. Default `protobuf`
   pulled protobuf 2.28.0
   ([RUSTSEC-2024-0437](https://rustsec.org/advisories/RUSTSEC-2024-0437),
-  accessed: 2026-08-31). This crate only uses `TextEncoder`. 0.14.0 is on
-  Menhera (published 2025-03-27). Do not re-enable the `protobuf` feature.
+  accessed: 2026-08-31). This crate only uses `TextEncoder`. 0.14.0 was
+  published 2025-03-27. Do not re-enable the `protobuf` feature.
 - `serde-wincode` **0.1.2** with `wincode` **0.6.1** replaced bincode 1.3.3
   ([RUSTSEC-2025-0141](https://rustsec.org/advisories/RUSTSEC-2025-0141),
   accessed: 2026-08-31). `src/util/bincode_util.rs` still emits the historical
@@ -271,16 +270,16 @@ Direct crate bumps that closed rustsec rows:
   `atty` ([RUSTSEC-2021-0139](https://rustsec.org/advisories/RUSTSEC-2021-0139),
   [RUSTSEC-2024-0375](https://rustsec.org/advisories/RUSTSEC-2024-0375),
   [RUSTSEC-2021-0145](https://rustsec.org/advisories/RUSTSEC-2021-0145),
-  accessed: 2026-08-31). Do not re-add clap 2. The 2026-09-22 Menhera
-  lock moved clap to **4.6.7**, clap_builder to **4.6.7**, and clap_lex
-  to **1.1.1**. Those patches did not re-add clap 2.
+  accessed: 2026-08-31). Do not re-add clap 2. The 2026-09-22 lock moved
+  clap to **4.6.7**, clap_builder to **4.6.7**, and clap_lex to **1.1.1**.
+  Those patches did not re-add clap 2.
 
 `bitcoin` floated to **0.32.102**. That pulls `hex_lit` under SPDX **MITNFA**
 (MIT plus no-false-attribs). That identifier is on the cargo-deny allow list.
 
 ## Rustsec status
 
-The 2026-09-21 Menhera `cargo update` (UTC) locked `cc` **1.4.6**,
+The 2026-09-21 `cargo update` (UTC) locked `cc` **1.4.6**,
 `lru-slab` **0.1.3**, and `tinyvec` **1.13.3**, and dropped
 `tinyvec_macros`. `cargo fetch --locked` then exited 0. That day's
 lock had rustls **0.23.44**. bitcoin stayed **0.32.102**. rocksdb
@@ -293,12 +292,10 @@ exited 1 on that same row and did not print yanked, unmaintained,
 unsound, or notice warnings. That 2026-09-21 audit result is history.
 It is not the current lock.
 
-On 2026-09-22 a Menhera `cargo update` locked rustls **0.23.45**.
-That day's `.cargo/config.toml` set `replace-with = "menhera-cooldown"` and the
-Menhera index was `sparse+https://index.crates.menhera.org/7d/`. The
-lock update used that index. crates.io was not used to skip the 7-day
-wait. `cargo audit` did print `Updating crates.io index` as its own
-yanked-crate check. That line is not how the lock was resolved.
+On 2026-09-22 a `cargo update` locked rustls **0.23.45**.
+That day's lock update used a delayed crate index. crates.io was not used
+to skip a cooldown wait. `cargo audit` did print `Updating crates.io index`
+as its own yanked-crate check. That line is not how the lock was resolved.
 Cargo.toml already allowed rustls `0.23`. No manifest edit. The locked
 checksum is
 `0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634`.
@@ -361,13 +358,13 @@ js-sys / wasm-bindgen remain in the lockfile as wasm target deps of
 error-chain 0.12.4 was not in the 2026-08-31 audit output. Do not rewrite the
 error stack unless a later audit fails closed on it.
 
-On 2026-10-26, `.cargo/audit.toml` does not ignore RUSTSEC-2026-0382 or RUSTSEC-2026-0381, because the native GUI reaches certificate verification through ureq, and the Operator has not approved an acceptance reason. Waiting does not clear them. Vendoring is not used. That day's pass did not fetch crates.io to skip a cooldown delay. Installed cargo-audit 0.22.1 stores ignore ids only, so an ignore is not recorded here. [RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382) (accessed: 2026-10-26) is rustls-webpki 0.103.15. That day's Menhera index (`sparse+https://index.crates.menhera.org/7d/`, registry `menhera-cooldown`) listed 0.103.15 and 0.104.0-alpha.7. It did not list 0.103.16 or 0.104.0-alpha.8. 0.104.0-alpha.7 is outside the advisory fix range `>=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8`. [RUSTSEC-2026-0381](https://rustsec.org/advisories/RUSTSEC-2026-0381) (accessed: 2026-10-26) is webpki-roots 0.25.4. The advisory fix is `>=1.0.10`. The installed electrum-client 0.25.1 manifest requires webpki-roots version 0.25, which does not include 1.0.10. The Menhera probe did not attempt that resolve. Menhera cargo info could not find electrum-client 0.25.2. Yanked checks stay on. Unsound and notice warnings stay visible. Unmaintained warnings may remain.
+On 2026-10-26, `.cargo/audit.toml` does not ignore RUSTSEC-2026-0382 or RUSTSEC-2026-0381, because the native GUI reaches certificate verification through ureq, and the Operator has not approved an acceptance reason. Waiting does not clear them. Vendoring is not used. That day's pass did not fetch crates.io to skip a cooldown delay. Installed cargo-audit 0.22.1 stores ignore ids only, so an ignore is not recorded here. [RUSTSEC-2026-0382](https://rustsec.org/advisories/RUSTSEC-2026-0382) (accessed: 2026-10-26) is rustls-webpki 0.103.15. That day's delayed crate index listed 0.103.15 and 0.104.0-alpha.7. It did not list 0.103.16 or 0.104.0-alpha.8. 0.104.0-alpha.7 is outside the advisory fix range `>=0.103.16, <0.104.0-alpha.1 OR >=0.104.0-alpha.8`. [RUSTSEC-2026-0381](https://rustsec.org/advisories/RUSTSEC-2026-0381) (accessed: 2026-10-26) is webpki-roots 0.25.4. The advisory fix is `>=1.0.10`. The installed electrum-client 0.25.1 manifest requires webpki-roots version 0.25, which does not include 1.0.10. That day's crate-info probe did not attempt that resolve and could not find electrum-client 0.25.2. Yanked checks stay on. Unsound and notice warnings stay visible. Unmaintained warnings may remain.
 
 On 2026-11-22, `.cargo/audit.toml` ignores seven unmaintained advisories that have no patched release inside the current requirements. cargo-audit 0.22.1 stores advisory ids only. The reasons are the comments in that file and this paragraph. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543) (accessed: 2026-11-22) is chrono 0.4.45. Every chrono release is unmaintained. `stderrlog` stays `0.6.0` because `src/config.rs` uses `Timestamp::Millisecond`, and that feature depends on chrono. That day's native parent `gpui-pre` 0.3.5 also depended on chrono. [RUSTSEC-2024-0436](https://rustsec.org/advisories/RUSTSEC-2024-0436) (accessed: 2026-11-22) is paste 1.0.15. `leptos` stays `=0.8.20`. That day's `gpui-pre` 0.3.5 reached paste through rav1e and metal. [RUSTSEC-2026-0206](https://rustsec.org/advisories/RUSTSEC-2026-0206) (accessed: 2026-11-22) is rustybuzz 0.20.1, and [RUSTSEC-2026-0192](https://rustsec.org/advisories/RUSTSEC-2026-0192) (accessed: 2026-11-22) is ttf-parser 0.25.1. That day both were reached only through `gpui-pre` 0.3.5. [RUSTSEC-2026-0370](https://rustsec.org/advisories/RUSTSEC-2026-0370), [RUSTSEC-2026-0371](https://rustsec.org/advisories/RUSTSEC-2026-0371), and [RUSTSEC-2026-0372](https://rustsec.org/advisories/RUSTSEC-2026-0372) (accessed: 2026-11-22) are zvariant 5.15.1, zbus_names 4.3.5, and zvariant_derive 5.15.1. Those crates moved into zbus 6. That day's locked zbus was 5.19.0 via `gpui-pre` 0.3.5. Widening that stack to zbus 6 would be a new major, which this pass does not do. RUSTSEC-2026-0382 and RUSTSEC-2026-0381 stay unignored. That day's parent name `gpui-pre` 0.3.5 is not the living pin. `frontend/native/Cargo.toml` now pins crates.io `gpui = "0.3.0"` (not package-rename `gpui-pre`).
 
-On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. That day's only lockfile edge to heapless 0.8.0 was faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). That day's Menhera index cache listed only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. That day's root `Cargo.toml` depended on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. That day's `frontend/web` and `frontend/native` pinned nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. That day's binaries did not call the unsound heapless 0.8 APIs. That day's native lock also had heapless 0.9.4 through `gpui-pre`. The living native pin is crates.io `gpui` 0.3.0. That day's faster-hex 0.10.1 / nostr 0.45.5 is not the living pin. Root `Cargo.toml` pins `faster-hex = "=2.1.0"` because nostr 0.45.12 requires `faster-hex ">=0.10.0, <2.2.0"`. There is no newer nostr. heapless 0.8 is gone from this lock.
+On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0574](https://rustsec.org/advisories/RUSTSEC-2026-0574) through [RUSTSEC-2026-0582](https://rustsec.org/advisories/RUSTSEC-2026-0582) (accessed: 2026-11-22). Those nine are unsound findings on heapless 0.8.0. The patched line on each advisory is `>= 0.9.4`. That day's only lockfile edge to heapless 0.8.0 was faster-hex 0.10.1. Its `Cargo.toml.orig` says `heapless = { version = "0.8" }` under `[target.'cfg(not(feature = "alloc"))'.dependencies]`. Cargo treats `"0.8"` as `>=0.8.0, <0.9.0`, so an in-requirement update cannot reach `>= 0.9.4`. nostr requires `faster-hex` `version = "0.10"` (`>=0.10.0, <0.11.0`). That day's delayed crate index cache listed only faster-hex 0.10.0 and 0.10.1, and 0.10.0 has the same heapless 0.8 requirement. That day's root `Cargo.toml` depended on nostr 0.45.5 with features `std`, `os-rng`, and `nip98`. That day's `frontend/web` and `frontend/native` pinned nostr `=0.45.5` with those same features. nostr's `std` feature enables `faster-hex/std`, and faster-hex `std` includes `alloc`. The heapless import in faster-hex `src/encode.rs` is `#[cfg(not(feature = "alloc"))]`. That module is not compiled into these binaries. On that cfg, the only heapless names are `heapless::Vec` and `heapless::String` (`Vec::resize`, `String::from_utf8`, `String::from_utf8_unchecked`). Those are not the affected functions: `FindMutView::pop`, `Spsc::peek`, `IndexMap` clear/retain/truncate/insert, `Deque` clear/try_from/make_contiguous, `HistoryBuf` clear/write, `SortedLinkedList::zeroize`, `vec::IntoIter::drop`, and the pool modules. Reachability was checked from that feature graph and that source. That day's binaries did not call the unsound heapless 0.8 APIs. That day's native lock also had heapless 0.9.4 through `gpui-pre`. The living native pin is crates.io `gpui` 0.3.0. That day's faster-hex 0.10.1 / nostr 0.45.5 is not the living pin. Root `Cargo.toml` pins `faster-hex = "=2.1.0"` because nostr 0.45.12 requires `faster-hex ">=0.10.0, <2.2.0"`. There is no newer nostr. heapless 0.8 is gone from this lock.
 
-On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) (accessed: 2026-11-22). That advisory is a stack overflow in `url::Url::origin` and `url::quirks::origin` when a `blob:` URL nests another `blob:` URL, for `url` 2.5.8 and earlier. The patched release is `>=2.5.9`. Root `Cargo.toml` requires `url = "2.5.8"`, which Cargo treats as `>=2.5.8, <3.0.0`, so 2.5.9 is inside that requirement. That day's `frontend/native/Cargo.toml` pinned `url = "=2.5.8"`, which does not include 2.5.9. A lockfile-only update cannot pass that exact pin, and widening it would not resolve while the index lacks 2.5.9. `cargo update -p url` in the repo root locked 0 packages and exited 0. That day's Menhera 3-day sparse index at `https://index.crates.menhera.org/3d/3/u/url` listed 2.5.0 through 2.5.8 and did not list 2.5.9. That day's `.cargo/config.toml` replaced crates.io with that 3-day index. This tree's own Rust sources do not call `url::Url::origin` or `url::quirks::origin`. `frontend/native/src/signer.rs` calls `url::Url::parse` and passes the value to nostr `HttpData::new`. `frontend/web/src/browser.rs` calls `window.location().origin()`, which is the browser location API, not the `url` crate. The living native pin is `url` 2.5.9.
+On 2026-11-22, `.cargo/audit.toml` also ignores [RUSTSEC-2026-0592](https://rustsec.org/advisories/RUSTSEC-2026-0592) (accessed: 2026-11-22). That advisory is a stack overflow in `url::Url::origin` and `url::quirks::origin` when a `blob:` URL nests another `blob:` URL, for `url` 2.5.8 and earlier. The patched release is `>=2.5.9`. Root `Cargo.toml` requires `url = "2.5.8"`, which Cargo treats as `>=2.5.8, <3.0.0`, so 2.5.9 is inside that requirement. That day's `frontend/native/Cargo.toml` pinned `url = "=2.5.8"`, which does not include 2.5.9. A lockfile-only update cannot pass that exact pin, and widening it would not resolve while the index lacks 2.5.9. `cargo update -p url` in the repo root locked 0 packages and exited 0. That day's delayed crate index listed 2.5.0 through 2.5.8 and did not list 2.5.9. That day's `.cargo/config.toml` replaced crates.io with that delayed index. This tree's own Rust sources do not call `url::Url::origin` or `url::quirks::origin`. `frontend/native/src/signer.rs` calls `url::Url::parse` and passes the value to nostr `HttpData::new`. `frontend/web/src/browser.rs` calls `window.location().origin()`, which is the browser location API, not the `url` crate. The living native pin is `url` 2.5.9.
 
 ## How to add a crate
 
@@ -424,7 +421,7 @@ That is history. Do not restore that gcc plus mold flag. That day's crane
 `src` unioned `flake.nix`, `nix/module.nix`, and `rust-toolchain.toml` onto
 `filterCargoSources` and omitted `.cargo/config.toml`. After vendor,
 builds pass `--offline --locked`. That nextest include_str miss is not
-leftover. It is not a Menhera DNS miss.
+leftover. It is not a crate-index DNS miss.
 
 2026-09-09 `just check-remote` built `checks.x86_64-linux.rocksdbMoldLink`
 (`splora-nixpkgs-rocksdb-mold.drv`) and exited 0. That is the builder
@@ -464,7 +461,7 @@ the named check. A laptop `cargo` ELF is not a substitute either.
   The 2026-09-21 laptop `cargo audit` exited 1 on
   [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285)
   (accessed: 2026-09-22) while rustls was **0.23.44**. That result is
-  history. On 2026-09-22 the Menhera lock moved rustls to **0.23.45**
+  history. On 2026-09-22 the lock moved rustls to **0.23.45**
   and `cargo audit` exited 0. No audit rows remain. `just check-local`
   on 2026-09-22 exited 0. On 2026-09-22, `just check-remote` (`nix flake
   check`) ran on this lock (rustls **0.23.45**, bitcoin **0.32.102**,

@@ -1684,7 +1684,8 @@ mod tests {
     }
 
     /// Named contract: `start` case accepts `testnet5`. USAGE lists it.
-    /// Match `testnet5` before `testnet` so a prefix glob cannot swallow it.
+    /// Case labels are exact matches, listed in USAGE order (testnet5,
+    /// testnet4, then testnet).
     #[test]
     fn start_case_accepts_testnet5() {
         let start = start_script();
@@ -1700,7 +1701,15 @@ mod tests {
         let t3 = start_case_index(start, "testnet");
         assert!(
             t5 < t3,
-            "start must match testnet5 before testnet, got testnet5 at {t5} and testnet at {t3}"
+            "start lists testnet5 before testnet in USAGE order, got testnet5 at {t5} and testnet at {t3}"
+        );
+        assert!(
+            !start.contains("prefix glob"),
+            "testnet5 ordering comment must not claim a prefix glob; case labels are exact"
+        );
+        assert!(
+            start.contains("USAGE order"),
+            "testnet5 ordering comment must match actual flag order (USAGE order)"
         );
         assert!(
             !start.contains("-testnet5") && !start.contains("-chain=testnet5"),
@@ -1738,6 +1747,18 @@ mod tests {
         assert!(
             !start.contains("8334") && !start.contains("50006") && !start.contains("6224"),
             "start does not map xbt ports; those live in config.rs / nix"
+        );
+        assert!(
+            start.contains("DAEMON_DIR=\"${HOME}/xbt\""),
+            "xbt --daemon-dir must be ${{HOME}}/xbt (nix datadirSubdir = xbt), not shared mainnet ${{HOME}}/blocks"
+        );
+        assert!(
+            start.contains("--daemon-dir \"${DAEMON_DIR}\""),
+            "start must pass DAEMON_DIR to --daemon-dir"
+        );
+        assert!(
+            !start.contains("--daemon-dir \"${HOME}\""),
+            "xbt must not pass --daemon-dir ${{HOME}}; Network::Xbt adds no subdirectory"
         );
     }
 }

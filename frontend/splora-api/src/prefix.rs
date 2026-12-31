@@ -30,6 +30,16 @@ impl Network {
         Network::Xbt,
     ];
 
+    /// Default painted switcher: mainnet, testnet, testnet4, mutinynet (signet), liquid.
+    /// Opt-in testnet5 and xbt stay on ALL for URL routing.
+    pub const DEFAULT_SWITCHER: [Network; 5] = [
+        Network::Mainnet,
+        Network::Testnet3,
+        Network::Testnet4,
+        Network::Mutinynet,
+        Network::Liquid,
+    ];
+
     pub fn api_prefix(self) -> &'static str {
         match self {
             Network::Mainnet => "/api",
@@ -127,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn the_five_networks_are_backends() {
+    fn the_seven_indexer_networks_are_backends() {
         assert!(is_backend_network("mainnet"));
         assert!(is_backend_network("Mainnet"));
         assert!(is_backend_network("testnet"));
@@ -150,6 +160,43 @@ mod tests {
         assert!(is_backend_network("/mutinynet/api"));
         assert!(is_backend_network("/liquid/api"));
         assert!(is_backend_network("/xbt/api"));
+    }
+
+    #[test]
+    fn prefix_default_switcher_is_five_appliance_nets() {
+        assert_eq!(Network::DEFAULT_SWITCHER.len(), 5);
+        assert_eq!(
+            Network::DEFAULT_SWITCHER,
+            [
+                Network::Mainnet,
+                Network::Testnet3,
+                Network::Testnet4,
+                Network::Mutinynet,
+                Network::Liquid,
+            ]
+        );
+        assert!(!Network::DEFAULT_SWITCHER.contains(&Network::Testnet5));
+        assert!(!Network::DEFAULT_SWITCHER.contains(&Network::Xbt));
+        for network in Network::DEFAULT_SWITCHER {
+            assert!(Network::ALL.contains(&network));
+        }
+    }
+
+    #[test]
+    fn prefix_all_still_includes_testnet5_and_xbt() {
+        assert_eq!(Network::ALL.len(), 7);
+        assert!(Network::ALL.contains(&Network::Testnet5));
+        assert!(Network::ALL.contains(&Network::Xbt));
+        assert_eq!(api_prefix(Network::Testnet5), "/testnet5/api");
+        assert_eq!(api_prefix(Network::Xbt), "/xbt/api");
+        assert!(is_backend_network("testnet5"));
+        assert!(is_backend_network("Testnet5"));
+        assert!(is_backend_network("/testnet5/api"));
+        assert!(is_backend_network("xbt"));
+        assert!(is_backend_network("Xbt"));
+        assert!(is_backend_network("/xbt/api"));
+        assert!(!is_backend_network("signet"));
+        assert_eq!(signet_redirect(), (307, "/mutinynet"));
     }
 
     #[test]
