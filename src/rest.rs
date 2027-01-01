@@ -7,7 +7,8 @@ use crate::chain::{
 use crate::config::{BITCOIND_SUBVER, Config, VERSION_STRING};
 use crate::errors;
 use crate::http_types::{
-    HttpRequest, HttpResponse, empty_body, full_body, http1_builder_with_header_read_timeout,
+    CollectRequestBodyError, HttpRequest, HttpResponse, collect_request_body, empty_body,
+    full_body, http1_builder_with_header_read_timeout, payload_too_large_response,
 };
 use crate::metrics::Metrics;
 use crate::mwck::{ClientState, MwckHub};
@@ -39,7 +40,6 @@ use bitcoin::hashes::Hash;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use hex::{self, FromHexError};
-use http_body_util::BodyExt;
 use hyper::service::service_fn;
 use hyper::{
     Method, Response, StatusCode,
@@ -100,7 +100,6 @@ const TTL_MEMPOOL_RECENT: u32 = 5; // ttl for GET /mempool/recent
 const CONF_FINAL: usize = 10; // reorgs deeper than this are considered unlikely
 
 const REQUEST_BODY_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_BODY_SIZE: usize = 1_000_000;
 const NIP98_WINDOW_SECS: u64 = 60;
 const WS_ALLOWLIST_POLL: Duration = Duration::from_secs(2);
 /// HTTP/1 header-read timeout (Blockstream new-index ~10s). hyper 1
@@ -1041,6 +1040,28 @@ async fn run_mwck_socket(
     let _ = sink.send(WsMessage::Close(None)).await;
 }
 
+/// Timeout plus bounded collect used by [`handle_one_rest_request`].
+async fn collect_one_rest_request_body<B>(req: hyper::Request<B>) -> Result<Bytes, HttpResponse>
+where
+    B: hyper::body::Body<Data = Bytes> + Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    match timeout(REQUEST_BODY_TIMEOUT, collect_request_body(req)).await {
+        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Err(CollectRequestBodyError::PayloadTooLarge)) => Err(payload_too_large_response()),
+        Ok(Err(CollectRequestBodyError::Body)) => Err(Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header("Content-Type", "text/plain")
+            .body(full_body("bad body"))
+            .unwrap()),
+        Err(_) => Err(Response::builder()
+            .status(StatusCode::REQUEST_TIMEOUT)
+            .header("Content-Type", "text/plain")
+            .body(full_body("Request timeout"))
+            .unwrap()),
+    }
+}
+
 async fn handle_one_rest_request(
     req: HttpRequest,
     query: Arc<Query>,
@@ -1061,28 +1082,9 @@ async fn handle_one_rest_request(
     let absolute = reconstruct_from_req(&req);
     let method = req.method().clone();
     let uri = req.uri().clone();
-    let body_result = timeout(REQUEST_BODY_TIMEOUT, req.into_body().collect()).await;
-
-    let body = match body_result {
-        Ok(Ok(collected)) => {
-            let bytes = collected.to_bytes();
-            if bytes.len() > MAX_BODY_SIZE {
-                return Ok(Response::builder()
-                    .status(StatusCode::PAYLOAD_TOO_LARGE)
-                    .header("Content-Type", "text/plain")
-                    .body(full_body("Request body too large"))
-                    .unwrap());
-            }
-            bytes
-        }
-        Ok(Err(e)) => return Err(e),
-        Err(_) => {
-            return Ok(Response::builder()
-                .status(StatusCode::REQUEST_TIMEOUT)
-                .header("Content-Type", "text/plain")
-                .body(full_body("Request timeout"))
-                .unwrap());
-        }
+    let body = match collect_one_rest_request_body(req).await {
+        Ok(bytes) => bytes,
+        Err(resp) => return Ok(resp),
     };
 
     if let Err(e) = http_ws_auth_gate(
@@ -1495,7 +1497,7 @@ fn handle_request(
                 .get_block_txids(&hash)
                 .ok_or_else(|| HttpError::not_found("Block not found".to_string()))?;
 
-            let start_index = start_index.map_or(0u32, |el| el.parse().unwrap_or(0)) as usize;
+            let start_index = start_index.map_or(0usize, |el| el.parse().unwrap_or(0));
             if start_index >= txids.len() {
                 bail!(HttpError::not_found("start index out of range".to_string()));
             } else if !start_index.is_multiple_of(config.rest_default_chain_txs_per_page) {
@@ -3848,6 +3850,36 @@ mod tests {
         assert_eq!(
             legacy.len().saturating_sub(80) + 164,
             hex::decode(&hex).unwrap().len()
+        );
+    }
+
+    /// Named contract: [`super::handle_one_rest_request`] returns HTTP 413
+    /// without an unbounded collect. Polled bytes stay at the cap.
+    #[tokio::test]
+    async fn handle_one_rest_request_oversized_body_returns_413_without_unbounded_collect() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::http_types::{CountingBody, MAX_BODY_SIZE};
+        use http_body_util::BodyExt;
+
+        let polled = Arc::new(AtomicUsize::new(0));
+        let body = CountingBody::chunks(&[MAX_BODY_SIZE, 1, 1024], Arc::clone(&polled));
+        let req = hyper::Request::post("/tx").body(body).unwrap();
+        let err = super::collect_one_rest_request_body(req)
+            .await
+            .expect_err("oversize REST body must be 413");
+        assert_eq!(err.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let text = err.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&text[..], b"Request body too large");
+        let n = polled.load(Ordering::SeqCst);
+        assert!(
+            n <= MAX_BODY_SIZE + 1,
+            "polled bytes must stay at the cap, polled {n}"
+        );
+        assert_eq!(
+            super::REQUEST_BODY_TIMEOUT,
+            std::time::Duration::from_secs(30)
         );
     }
 }

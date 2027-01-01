@@ -6,7 +6,10 @@
 //! `/signet/...` is 307 to `/mutinynet/...` and does not open a socket.
 //! `/testnet5` is matched before `/testnet`. `/xbt` is a real backend.
 
-use crate::http_types::{HttpRequest, HttpResponse, empty_body, full_body};
+use crate::http_types::{
+    CollectRequestBodyError, HttpRequest, HttpResponse, MAX_BODY_SIZE, collect_request_body,
+    empty_body, full_body, payload_too_large_response,
+};
 use bytes::{Buf, Bytes};
 use clap::{Arg, Command};
 use http_body_util::{BodyExt, Full};
@@ -383,15 +386,54 @@ async fn handle_h3_accepted(
     }
 }
 
+/// Frame-by-frame HTTP/3 body cap. Rejects without growing past [`MAX_BODY_SIZE`].
+fn handle_h3_body_append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), StatusCode> {
+    if body.len().saturating_add(chunk.len()) > MAX_BODY_SIZE {
+        return Err(StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
 async fn handle_h3_resolved(
     req: http::Request<()>,
     mut stream: h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
     socket_dir: Arc<PathBuf>,
 ) -> Result<(), String> {
+    let oversize = req
+        .headers()
+        .get(http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .is_some_and(|n| n > MAX_BODY_SIZE as u64);
+    if oversize {
+        let h3_resp = http::Response::builder()
+            .status(http::StatusCode::PAYLOAD_TOO_LARGE)
+            .body(())
+            .map_err(|e| e.to_string())?;
+        stream
+            .send_response(h3_resp)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _ = stream.finish().await;
+        return Ok(());
+    }
     let mut body = Vec::new();
     while let Some(mut chunk) = stream.recv_data().await.map_err(|e| e.to_string())? {
         let n = chunk.remaining();
-        body.extend_from_slice(&chunk.copy_to_bytes(n));
+        let bytes = chunk.copy_to_bytes(n);
+        if handle_h3_body_append(&mut body, &bytes).is_err() {
+            let h3_resp = http::Response::builder()
+                .status(http::StatusCode::PAYLOAD_TOO_LARGE)
+                .body(())
+                .map_err(|e| e.to_string())?;
+            stream
+                .send_response(h3_resp)
+                .await
+                .map_err(|e| e.to_string())?;
+            let _ = stream.finish().await;
+            return Ok(());
+        }
     }
     let method = req.method().clone();
     let path = req.uri().path().to_string();
@@ -432,7 +474,7 @@ async fn handle_h3_resolved(
 pub async fn handle_front<B>(mut req: Request<B>, socket_dir: &Path) -> HttpResponse
 where
     B: hyper::body::Body<Data = Bytes> + Send,
-    B::Error: Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let path = req.uri().path().to_string();
     let query = req.uri().query().map(str::to_string);
@@ -443,10 +485,11 @@ where
     } else {
         None
     };
-    let (parts, body) = req.into_parts();
-    let bytes = match body.collect().await {
-        Ok(c) => c.to_bytes(),
-        Err(_) => {
+    let headers = req.headers().clone();
+    let bytes = match collect_request_body(req).await {
+        Ok(c) => c,
+        Err(CollectRequestBodyError::PayloadTooLarge) => return payload_too_large_response(),
+        Err(CollectRequestBodyError::Body) => {
             return Response::builder()
                 .status(StatusCode::BAD_REQUEST)
                 .body(full_body("bad body"))
@@ -457,7 +500,7 @@ where
         method,
         &path,
         query.as_deref(),
-        parts.headers,
+        headers,
         bytes,
         upgrade,
         socket_dir,
@@ -970,5 +1013,61 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
             "TLS 1.2 client must be refused by a TLS 1.3-only server"
         );
         server.await.unwrap();
+    }
+
+    /// Named contract: oversize POST is HTTP 413 and does not hit the backend.
+    #[tokio::test]
+    async fn handle_front_oversized_body_returns_413() {
+        use std::sync::atomic::AtomicUsize;
+
+        use crate::http_types::{CountingBody, MAX_BODY_SIZE};
+
+        let dir = tempfile::tempdir().unwrap();
+        let sock = http_socket_path(dir.path(), NetworkId::Mainnet);
+        let hits = Arc::new(AtomicU64::new(0));
+        let last = Arc::new(Mutex::new(String::new()));
+        tokio::spawn(echo_path_server(
+            sock.clone(),
+            Arc::clone(&hits),
+            Arc::clone(&last),
+        ));
+        wait_for_socket(&sock).await;
+
+        let polled = Arc::new(AtomicUsize::new(0));
+        let body = CountingBody::chunks(&[MAX_BODY_SIZE, 1, 1024], Arc::clone(&polled));
+        let req = Request::post("/api/tx/x").body(body).unwrap();
+        let resp = handle_front(req, dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            0,
+            "oversize body must not hit the backend"
+        );
+        let n = polled.load(Ordering::SeqCst);
+        assert!(
+            n <= MAX_BODY_SIZE + 1,
+            "stream must stop at the cap, polled {n}"
+        );
+    }
+
+    /// Named contract: HTTP/3 append fails at the cap and does not grow the Vec.
+    #[test]
+    fn handle_h3_body_append_rejects_over_max() {
+        use crate::http_types::MAX_BODY_SIZE;
+
+        let mut body = vec![0u8; MAX_BODY_SIZE];
+        assert_eq!(
+            handle_h3_body_append(&mut body, &[0]),
+            Err(StatusCode::PAYLOAD_TOO_LARGE)
+        );
+        assert_eq!(
+            body.len(),
+            MAX_BODY_SIZE,
+            "append must not grow past the cap"
+        );
+        let mut exact = Vec::new();
+        handle_h3_body_append(&mut exact, &vec![1u8; MAX_BODY_SIZE]).unwrap();
+        assert_eq!(exact.len(), MAX_BODY_SIZE);
     }
 }

@@ -884,11 +884,13 @@ impl Daemon {
 
     fn get_all_headers(&self, tip: &BlockHash) -> Result<Vec<(BlockHeader, Option<[u8; 84]>)>> {
         let info: Value = self.request("getblockheader", json!([tip.to_string()]))?;
-        let tip_height = info
-            .get("height")
-            .expect("missing height")
-            .as_u64()
-            .expect("non-numeric height") as usize;
+        let tip_height = usize::try_from(
+            info.get("height")
+                .expect("missing height")
+                .as_u64()
+                .expect("non-numeric height"),
+        )
+        .chain_err(|| "block height does not fit usize")?;
         let all_heights: Vec<usize> = (0..=tip_height).collect();
         let chunk_size = 100_000;
         let mut result = vec![];
@@ -906,7 +908,9 @@ impl Daemon {
             {
                 blockhash = crate::util::header_hash_with_extra(header, extra.as_ref());
                 if self.network == Network::Xbt {
-                    crate::xbt_header::assert_checkpoint(height as u32, blockhash)
+                    let height_u32 =
+                        u32::try_from(height).chain_err(|| "header height does not fit u32")?;
+                    crate::xbt_header::assert_checkpoint(height_u32, blockhash)
                         .chain_err(|| "XBT header checkpoint")?;
                 }
             }

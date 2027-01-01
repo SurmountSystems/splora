@@ -723,7 +723,7 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
         let electrum_public_hosts: Option<crate::electrum::ServerHosts> = None;
 
         let mut log = stderr_log::new();
-        log.verbosity(m.get_count("verbosity") as usize);
+        log.verbosity(usize::from(m.get_count("verbosity")));
         log.timestamp(if m.get_flag("timestamp") {
             stderr_log::Timestamp::Millisecond
         } else {

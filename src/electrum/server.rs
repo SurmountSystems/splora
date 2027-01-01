@@ -56,7 +56,7 @@ fn hash_from_value(val: Option<&Value>) -> Result<Sha256dHash> {
 fn usize_from_value(val: Option<&Value>, name: &str) -> Result<usize> {
     let val = val.chain_err(|| format!("missing {}", name))?;
     let val = val.as_u64().chain_err(|| format!("non-integer {}", name))?;
-    Ok(val as usize)
+    usize::try_from(val).chain_err(|| format!("{} does not fit usize", name))
 }
 
 fn usize_from_value_or(val: Option<&Value>, name: &str, default: usize) -> Result<usize> {
@@ -64,6 +64,31 @@ fn usize_from_value_or(val: Option<&Value>, name: &str, default: usize) -> Resul
         return Ok(default);
     }
     usize_from_value(val, name)
+}
+
+/// Daemon/query fee rates are sat/vB. Electrum clients expect BTC/kB.
+/// Missing estimates stay JSON number -1.0; that sentinel is never divided.
+fn electrum_fee_btc_per_kb(sat_per_vb: Option<f64>) -> f64 {
+    match sat_per_vb {
+        Some(rate) => rate / 100_000f64,
+        None => -1.0,
+    }
+}
+
+fn electrum_fee_json(sat_per_vb: Option<f64>) -> Value {
+    json!(electrum_fee_btc_per_kb(sat_per_vb))
+}
+
+fn electrum_http_estimatefee_json(sat_per_vb: Option<f64>) -> Value {
+    electrum_fee_json(sat_per_vb)
+}
+
+fn electrum_http_relayfee_json(sat_per_vb: f64) -> Value {
+    electrum_fee_json(Some(sat_per_vb))
+}
+
+fn conf_target_from_blocks(blocks: usize) -> Result<u16> {
+    u16::try_from(blocks).chain_err(|| format!("confirmation target {} does not fit u16", blocks))
 }
 
 fn bool_from_value(val: Option<&Value>, name: &str) -> Result<bool> {
@@ -337,19 +362,18 @@ impl Connection {
     }
 
     fn blockchain_estimatefee(&self, params: &[Value]) -> Result<Value> {
-        let conf_target = usize_from_value(params.first(), "blocks_count")?;
+        let conf_target =
+            conf_target_from_blocks(usize_from_value(params.first(), "blocks_count")?)?;
         let fee_rate = self
             .query
-            .estimate_fee(conf_target as u16)
+            .estimate_fee(conf_target)
             .chain_err(|| format!("cannot estimate fee for {} blocks", conf_target))?;
-        // convert from sat/b to BTC/kB, as expected by Electrum clients
-        Ok(json!(fee_rate / 100_000f64))
+        Ok(electrum_fee_json(Some(fee_rate)))
     }
 
     fn blockchain_relayfee(&self) -> Result<Value> {
         let relayfee = self.query.get_relayfee()?;
-        // convert from sat/b to BTC/kB, as expected by Electrum clients
-        Ok(json!(relayfee / 100_000f64))
+        Ok(electrum_fee_json(Some(relayfee)))
     }
 
     fn blockchain_scripthash_subscribe(&mut self, params: &[Value]) -> Result<Value> {
@@ -1107,9 +1131,10 @@ fn handle_http_jsonrpc_value(query: &Query, value: &Value) -> Value {
                 "server.banner" => Ok(json!(query.config().electrum_banner.clone())),
                 "server.ping" => Ok(Value::Null),
                 "server.donation_address" => Ok(Value::Null),
-                "blockchain.relayfee" => query.get_relayfee().map(|f| json!(f)),
+                "blockchain.relayfee" => query.get_relayfee().map(electrum_http_relayfee_json),
                 "blockchain.estimatefee" => usize_from_value(params.first(), "blocks")
-                    .map(|blocks| json!(query.estimate_fee(blocks as u16).unwrap_or(-1.0))),
+                    .and_then(conf_target_from_blocks)
+                    .map(|blocks| electrum_http_estimatefee_json(query.estimate_fee(blocks))),
                 "blockchain.transaction.broadcast" => params
                     .first()
                     .ok_or_else(|| Error::from("missing tx"))
@@ -1678,9 +1703,88 @@ impl Read for ConnectionStream {
 
 #[cfg(test)]
 mod tests {
-    use super::electrum_header_hex;
+    use super::{
+        conf_target_from_blocks, electrum_fee_btc_per_kb, electrum_fee_json, electrum_header_hex,
+        electrum_http_estimatefee_json, electrum_http_relayfee_json,
+    };
     use crate::chain::genesis_hash;
     use crate::util::HeaderEntry;
+
+    fn electrum_server_product_src() -> &'static str {
+        const SRC: &str = include_str!("server.rs");
+        SRC.split_once("\n#[cfg(test)]\nmod tests {")
+            .map(|(product, _)| product)
+            .expect("electrum server.rs must end with #[cfg(test)] mod tests")
+    }
+
+    #[test]
+    fn electrum_http_estimatefee_divides_sat_per_vb_by_100_000() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("electrum_http_estimatefee_json(query.estimate_fee("),
+            "HTTP estimatefee JSON is still sat/vB (1.0 stays 1.0)"
+        );
+        assert_eq!(
+            electrum_http_estimatefee_json(Some(1.0)),
+            json!(1.0 / 100_000f64)
+        );
+        assert_eq!(
+            json!(electrum_fee_btc_per_kb(Some(1.0))),
+            json!(1.0 / 100_000f64)
+        );
+    }
+
+    #[test]
+    fn electrum_http_relayfee_divides_sat_per_vb_by_100_000() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("query.get_relayfee().map(electrum_http_relayfee_json)"),
+            "HTTP relayfee JSON is still sat/vB"
+        );
+        assert_eq!(electrum_http_relayfee_json(1.0), json!(1.0 / 100_000f64));
+    }
+
+    #[test]
+    fn electrum_http_estimatefee_preserves_minus_one_sentinel() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("electrum_http_estimatefee_json(query.estimate_fee(")
+                && !product.contains("unwrap_or(-1.0)"),
+            "missing estimate becomes -1.0/100_000 or omits -1.0"
+        );
+        assert_eq!(electrum_http_estimatefee_json(None), json!(-1.0));
+        assert_eq!(electrum_fee_json(None), json!(-1.0));
+        assert_eq!(json!(electrum_fee_btc_per_kb(None)), json!(-1.0));
+    }
+
+    #[test]
+    fn electrum_conf_target_rejects_values_that_do_not_fit_u16() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("conf_target_from_blocks")
+                && !product.contains("conf_target as u16")
+                && !product.contains("blocks as u16"),
+            "65536 as u16 becomes 0"
+        );
+        assert!(
+            conf_target_from_blocks(65_536).is_err(),
+            "u16::try_from error, not truncated"
+        );
+        assert_eq!(conf_target_from_blocks(65_535).unwrap(), 65_535);
+        assert_eq!(conf_target_from_blocks(1).unwrap(), 1);
+    }
+
+    #[test]
+    fn electrum_http_and_tcp_fee_json_use_the_same_conversion() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("electrum_fee_json(Some(fee_rate))")
+                && product.contains("electrum_fee_json(Some(relayfee))")
+                && product.contains("electrum_http_estimatefee_json(query.estimate_fee(")
+                && product.contains("query.get_relayfee().map(electrum_http_relayfee_json)"),
+            "HTTP helper diverges from TCP"
+        );
+    }
 
     #[test]
     fn electrum_server_features_serve_xbt_and_testnet5() {
