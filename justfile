@@ -165,21 +165,38 @@ check-remote:
     echo "SPLORA_CHECK_REMOTE_START ${start}" | tee "${log}"
     echo "SPLORA_CHECK_REMOTE_LOG ${log}" | tee -a "${log}"
     file_lock_pid=""
+    file_lock_remote_pid=""
     cleanup_file_lock() {
         if [ -n "${file_lock_pid}" ]; then
+            pkill -P "${file_lock_pid}" 2>/dev/null || true
             kill "${file_lock_pid}" 2>/dev/null || true
             wait "${file_lock_pid}" 2>/dev/null || true
         fi
+        if [ -n "${file_lock_remote_pid}" ]; then
+            ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+                "pkill -P ${file_lock_remote_pid} 2>/dev/null || true; kill ${file_lock_remote_pid} 2>/dev/null || true" \
+                || true
+        fi
     }
-    trap cleanup_file_lock EXIT
+    trap cleanup_file_lock INT TERM EXIT
     # flock(2) here is the file lock.
     coproc FILE_LOCK {
         ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
-            'bash -lc "exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null"'
+            'bash --noprofile --norc -lc '\''echo FILE_LOCK_REMOTE_PID $$; exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null'\'''
     }
     file_lock_pid="${FILE_LOCK_PID}"
     lock_line=""
-    IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
+    pid_line=""
+    IFS= read -r -t 2400 pid_line <&"${FILE_LOCK[0]}" || true
+    case "${pid_line}" in
+      FILE_LOCK_REMOTE_PID*)
+        file_lock_remote_pid="${pid_line#FILE_LOCK_REMOTE_PID }"
+        IFS= read -r -t 2400 lock_line <&"${FILE_LOCK[0]}" || true
+        ;;
+      *)
+        lock_line="${pid_line}"
+        ;;
+    esac
     if [ "${lock_line}" != "LOCKED" ]; then
         echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
         exit 1
@@ -191,6 +208,10 @@ check-remote:
         nix copy --derivation --to "${store}" --eval-store auto \
             .#checks.x86_64-linux.nextest \
             .#checks.x86_64-linux.clippy \
+            .#checks.x86_64-linux.clippyDefaultAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryAllTargets \
+            .#checks.x86_64-linux.clippyLiquidAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryLiquidAllTargets \
             .#checks.x86_64-linux.fmt \
             .#checks.x86_64-linux.frontendShared \
             .#checks.x86_64-linux.frontendSploraApi \
@@ -214,6 +235,10 @@ check-remote:
             --eval-store auto \
             .#checks.x86_64-linux.nextest \
             .#checks.x86_64-linux.clippy \
+            .#checks.x86_64-linux.clippyDefaultAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryAllTargets \
+            .#checks.x86_64-linux.clippyLiquidAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryLiquidAllTargets \
             .#checks.x86_64-linux.fmt \
             .#checks.x86_64-linux.frontendShared \
             .#checks.x86_64-linux.frontendSploraApi \
@@ -235,6 +260,10 @@ check-remote:
         for attr in \
             .#checks.x86_64-linux.nextest \
             .#checks.x86_64-linux.clippy \
+            .#checks.x86_64-linux.clippyDefaultAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryAllTargets \
+            .#checks.x86_64-linux.clippyLiquidAllTargets \
+            .#checks.x86_64-linux.clippyElectrumDiscoveryLiquidAllTargets \
             .#checks.x86_64-linux.fmt \
             .#checks.x86_64-linux.frontendShared \
             .#checks.x86_64-linux.frontendSploraApi \
@@ -300,6 +329,145 @@ check-remote:
     echo "SPLORA_CHECK_REMOTE_EXIT ${exit_code}" | tee -a "${log}"
     exit "${exit_code}"
 
+# Four GitHub CI clippy flake checks, each nix-built separately. File
+# lock around each nix command. Record stdout, stderr, and exit
+# (including nonzero). Export nix log next to each .cache log. TMPDIR
+# and CARGO_TARGET_DIR on /mnt/hdd or /dev/shm. Do not chmod the file
+# lock. Do not skip liquid.
+clippy-ci-matrix:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{justfile_directory()}}"
+    mkdir -p .cache
+    epoch="$(date -u +%s)"
+    store='ssh-ng://surmount-2?remote-program=/etc/surmount/niced-nix-daemon-stdio'
+    if [ -d /mnt/hdd ]; then
+        scratch=/mnt/hdd
+    elif [ -d /dev/shm ]; then
+        scratch=/dev/shm
+    else
+        echo "TMPDIR requires /mnt/hdd or /dev/shm" >&2
+        exit 1
+    fi
+    export TMPDIR="${scratch}/splora-clippy-ci-matrix-tmp"
+    export CARGO_TARGET_DIR="${scratch}/splora-clippy-ci-matrix-target"
+    mkdir -p "${TMPDIR}" "${CARGO_TARGET_DIR}"
+    start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "SPLORA_CLIPPY_CI_MATRIX_START ${start}"
+    echo "SPLORA_CLIPPY_CI_MATRIX_EPOCH ${epoch}"
+    echo "SPLORA_CLIPPY_CI_MATRIX_TMPDIR ${TMPDIR}"
+    echo "SPLORA_CLIPPY_CI_MATRIX_CARGO_TARGET_DIR ${CARGO_TARGET_DIR}"
+    file_lock_pid=""
+    file_lock_remote_pid=""
+    cleanup_file_lock() {
+        if [ -n "${file_lock_pid}" ]; then
+            pkill -P "${file_lock_pid}" 2>/dev/null || true
+            kill "${file_lock_pid}" 2>/dev/null || true
+            wait "${file_lock_pid}" 2>/dev/null || true
+        fi
+        if [ -n "${file_lock_remote_pid}" ]; then
+            ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+                "pkill -P ${file_lock_remote_pid} 2>/dev/null || true; kill ${file_lock_remote_pid} 2>/dev/null || true" \
+                || true
+        fi
+    }
+    trap cleanup_file_lock INT TERM EXIT
+    # flock(2) here is the file lock.
+    coproc FILE_LOCK {
+        ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+            'bash --noprofile --norc -lc '\''echo FILE_LOCK_REMOTE_PID $$; exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null'\'''
+    }
+    file_lock_pid="${FILE_LOCK_PID}"
+    lock_line=""
+    pid_line=""
+    IFS= read -r -t 2400 pid_line <&"${FILE_LOCK[0]}" || true
+    case "${pid_line}" in
+      FILE_LOCK_REMOTE_PID*)
+        file_lock_remote_pid="${pid_line#FILE_LOCK_REMOTE_PID }"
+        IFS= read -r -t 2400 lock_line <&"${FILE_LOCK[0]}" || true
+        ;;
+      *)
+        lock_line="${pid_line}"
+        ;;
+    esac
+    if [ "${lock_line}" != "LOCKED" ]; then
+        echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" >&2
+        exit 1
+    fi
+    echo "SPLORA_CLIPPY_CI_MATRIX_FILE_LOCK holding /tmp/grok-oss-builder.lock"
+    matrix_exit=0
+    set +e
+    for pair in \
+        'clippyDefaultAllTargets default' \
+        'clippyElectrumDiscoveryAllTargets electrum-discovery' \
+        'clippyLiquidAllTargets liquid' \
+        'clippyElectrumDiscoveryLiquidAllTargets electrum-discovery-liquid'
+    do
+        check="${pair%% *}"
+        slug="${pair#* }"
+        attr=".#checks.x86_64-linux.${check}"
+        log=".cache/clippy-${slug}-${epoch}.log"
+        nix_log=".cache/clippy-${slug}-${epoch}.nix-log"
+        : >"${log}"
+        : >"${nix_log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_ATTR ${attr}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_SLUG ${slug}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_LOG ${log}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_TMPDIR ${TMPDIR}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_CARGO_TARGET_DIR ${CARGO_TARGET_DIR}" | tee -a "${log}"
+        # File lock is held for this nix copy.
+        nix copy --derivation --to "${store}" --eval-store auto "${attr}" 2>&1 | tee -a "${log}"
+        copy_code="${PIPESTATUS[0]}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_COPY_EXIT ${copy_code}" | tee -a "${log}"
+        if [ "${copy_code}" -ne 0 ]; then
+            matrix_exit=1
+        fi
+        # File lock is held for this nix build.
+        nix build -L --option max-jobs 0 --no-link \
+            --store "${store}" \
+            --eval-store auto \
+            "${attr}" 2>&1 | tee -a "${log}"
+        build_code="${PIPESTATUS[0]}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_BUILD_EXIT ${build_code}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_EXIT ${build_code}" | tee -a "${log}"
+        if [ "${build_code}" -ne 0 ]; then
+            matrix_exit=1
+        fi
+        drv="$(nix eval --raw --eval-store auto "${attr}.drvPath" 2>>"${log}")"
+        drv_code=$?
+        echo "SPLORA_CLIPPY_CI_MATRIX_DRV ${drv}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_DRV_EXIT ${drv_code}" | tee -a "${log}"
+        nix_log_code=0
+        if [ "${drv_code}" -eq 0 ] && [ -n "${drv}" ]; then
+            # File lock is held for this remote nix log. Do not call
+            # nix log over ssh-ng.
+            printf '%s\n' \
+                'set -euo pipefail' \
+                'if [ -d /mnt/hdd ]; then scratch=/mnt/hdd' \
+                'elif [ -d /dev/shm ]; then scratch=/dev/shm' \
+                'else echo TMPDIR requires /mnt/hdd or /dev/shm >&2; exit 1' \
+                'fi' \
+                'export TMPDIR="${scratch}/splora-clippy-ci-matrix-tmp"' \
+                'export CARGO_TARGET_DIR="${scratch}/splora-clippy-ci-matrix-target"' \
+                'mkdir -p "${TMPDIR}" "${CARGO_TARGET_DIR}"' \
+                'drv="${CLIPPY_DRV:?}"' \
+                'nix log "${drv}"' \
+            | ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+                "bash -lc 'export CLIPPY_DRV=${drv}; bash -s'" \
+                >"${nix_log}" 2>&1 || nix_log_code=$?
+        else
+            echo "no drvPath for ${attr}" >"${nix_log}"
+            nix_log_code=1
+        fi
+        echo "SPLORA_CLIPPY_CI_MATRIX_NIX_LOG ${nix_log}" | tee -a "${log}"
+        echo "SPLORA_CLIPPY_CI_MATRIX_NIX_LOG_EXIT ${nix_log_code}" | tee -a "${log}"
+    done
+    set -e
+    end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "SPLORA_CLIPPY_CI_MATRIX_END ${end}"
+    echo "SPLORA_CLIPPY_CI_MATRIX_MATRIX_EXIT ${matrix_exit}"
+    exit "${matrix_exit}"
+
 # Deploy gate: packages.x86_64-linux.{splora,splora-liquid,splora-http,bitcoind}
 # plus rocksdbMoldLink (ELF NEEDED librocksdb) and getExeMainProgram.
 # Those two live as packages, not flake checks, so the fast gate stays
@@ -335,21 +503,38 @@ check-remote-release:
     echo "SPLORA_CHECK_REMOTE_RELEASE_START ${start}" | tee "${log}"
     echo "SPLORA_CHECK_REMOTE_RELEASE_LOG ${log}" | tee -a "${log}"
     file_lock_pid=""
+    file_lock_remote_pid=""
     cleanup_file_lock() {
         if [ -n "${file_lock_pid}" ]; then
+            pkill -P "${file_lock_pid}" 2>/dev/null || true
             kill "${file_lock_pid}" 2>/dev/null || true
             wait "${file_lock_pid}" 2>/dev/null || true
         fi
+        if [ -n "${file_lock_remote_pid}" ]; then
+            ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+                "pkill -P ${file_lock_remote_pid} 2>/dev/null || true; kill ${file_lock_remote_pid} 2>/dev/null || true" \
+                || true
+        fi
     }
-    trap cleanup_file_lock EXIT
+    trap cleanup_file_lock INT TERM EXIT
     # flock(2) here is the file lock.
     coproc FILE_LOCK {
         ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
-            'bash -lc "exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null"'
+            'bash --noprofile --norc -lc '\''echo FILE_LOCK_REMOTE_PID $$; exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null'\'''
     }
     file_lock_pid="${FILE_LOCK_PID}"
     lock_line=""
-    IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
+    pid_line=""
+    IFS= read -r -t 2400 pid_line <&"${FILE_LOCK[0]}" || true
+    case "${pid_line}" in
+      FILE_LOCK_REMOTE_PID*)
+        file_lock_remote_pid="${pid_line#FILE_LOCK_REMOTE_PID }"
+        IFS= read -r -t 2400 lock_line <&"${FILE_LOCK[0]}" || true
+        ;;
+      *)
+        lock_line="${pid_line}"
+        ;;
+    esac
     if [ "${lock_line}" != "LOCKED" ]; then
         echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
         exit 1
@@ -766,21 +951,38 @@ install:
     echo "SPLORA_INSTALL_START ${start}" | tee "${log}"
     echo "SPLORA_INSTALL_LOG ${log}" | tee -a "${log}"
     file_lock_pid=""
+    file_lock_remote_pid=""
     cleanup_file_lock() {
         if [ -n "${file_lock_pid}" ]; then
+            pkill -P "${file_lock_pid}" 2>/dev/null || true
             kill "${file_lock_pid}" 2>/dev/null || true
             wait "${file_lock_pid}" 2>/dev/null || true
         fi
+        if [ -n "${file_lock_remote_pid}" ]; then
+            ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
+                "pkill -P ${file_lock_remote_pid} 2>/dev/null || true; kill ${file_lock_remote_pid} 2>/dev/null || true" \
+                || true
+        fi
     }
-    trap cleanup_file_lock EXIT
+    trap cleanup_file_lock INT TERM EXIT
     # flock(2) here is the file lock.
     coproc FILE_LOCK {
         ssh -o BatchMode=yes -o ConnectTimeout=20 surmount-2 \
-            'bash -lc "exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null"'
+            'bash --noprofile --norc -lc '\''echo FILE_LOCK_REMOTE_PID $$; exec 9>/tmp/grok-oss-builder.lock && flock 9 && echo LOCKED && exec cat >/dev/null'\'''
     }
     file_lock_pid="${FILE_LOCK_PID}"
     lock_line=""
-    IFS= read -r -t 30 lock_line <&"${FILE_LOCK[0]}" || true
+    pid_line=""
+    IFS= read -r -t 2400 pid_line <&"${FILE_LOCK[0]}" || true
+    case "${pid_line}" in
+      FILE_LOCK_REMOTE_PID*)
+        file_lock_remote_pid="${pid_line#FILE_LOCK_REMOTE_PID }"
+        IFS= read -r -t 2400 lock_line <&"${FILE_LOCK[0]}" || true
+        ;;
+      *)
+        lock_line="${pid_line}"
+        ;;
+    esac
     if [ "${lock_line}" != "LOCKED" ]; then
         echo "could not hold file lock /tmp/grok-oss-builder.lock on surmount-2" | tee -a "${log}" >&2
         exit 1

@@ -36,7 +36,7 @@ Splora is the appliance. Local units keep wallet off (`-disablewallet`). There i
 | Daemon | Pin | Role |
 | --- | --- | --- |
 | Bitcoin Core | **32.2** (`nix/bitcoind.nix`; tag `v32.2`; tarball SHA-256 `690b67bddadc5e86f12b375b23524f55d33608d39278d0d0e5391af59d19bc6b`) | Default `bitcoind` for mainnet, testnet3, testnet4, and mutinynet. CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left 31.1. Opt-in testnet5 does not use silent Core 32.2. |
-| Elements | **23.3.3** (`nix/elementsd.nix`) | `elementsd-liquid`. |
+| Elements | **23.3.4** (`nix/elementsd.nix`) | `elementsd-liquid`. |
 | Bitcoin Knots | **v29.5.1.knots20260508** (`nix/bitcoind-knots.nix`; git commit `b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1`) | Opt-in xbt daemon only. This tag implements BLAKE2b header v2 on Bitcoin mainnet. Knots source does not name that chain XBT. Native `WITH_SYSTEM_LIBSECP256K1`. Do not copy the Core 32.2 secp patch. |
 | DATUM Gateway | **v0.5.0beta** (`nix/datum.nix`; CONVOYMining/datum_gateway git commit `69c61a95cb941c35138c30b8d738e789ad8cdac1`) | Opt-in xbt mining. User and group `datum`. `StateDirectory = "datum"` (`/var/lib/datum`). DATUM never reads or writes `/var/lib/splora`. `datum.enable = false` keeps the unit off even when `mining.pool_address` is set. Enabling DATUM requires the `xbt` instance enabled. `mining.pool_address` is written into the DATUM JSON config. Credentials never enter the Nix store. |
 
@@ -52,7 +52,7 @@ The host this is sized for has 256 GiB of RAM and about 8 TB of NVMe SAN. LSM in
 
 `services.splora.hddBlocksDir` is `nullOr str`, default `"/mnt/hdd"` (`nix/hdd-blocks.nix` `defaultHddRoot`). `-datadir` and `-rpccookiefile` stay under `/var/lib/bitcoind/<net>` and `/var/lib/elementsd/liquid`. `--db-dir` stays under `/var/lib/splora`. Non-null `hddBlocksDir` must be an absolute path, must not be a `/nix/store` path, and must not overlap `dbDir` / `assetDbPath`. `hddBlocksDir = null` restores `-blocksdir` equal to `-datadir` under `/var/lib`. Units check `mountpoint -q` on the configured directory.
 
-Nested indexer `--blocks-dir` at the default root (what Core 32.2 / Elements 23.3.3 append under `-blocksdir`):
+Nested indexer `--blocks-dir` at the default root (what Core 32.2 / Elements 23.3.4 append under `-blocksdir`):
 
 | net | `--blocks-dir` |
 | --- | --- |
@@ -78,11 +78,11 @@ tmpfiles create nested `<net>/blocks` at mode 0750 owned by `bitcoind:bitcoind` 
 | `bitcoind` | | Bitcoin Core 32.2. Overlay uses `final.callPackage` of `nix/bitcoind.nix`. |
 | `bitcoind-knots` | `knots` | Bitcoin Knots v29.5.1.knots20260508. Overlay `final.callPackage`. |
 | `datum` | `datum_gateway` | DATUM Gateway v0.5.0beta. Binary is `datum_gateway`. |
-| `elementsd` | | Elements 23.3.3. |
+| `elementsd` | | Elements 23.3.4. |
 
 Also packaged: `rocksdbMoldLink` (ELF `NEEDED librocksdb` proof) and `getExeMainProgram`. Crane sets `useSystemRocksdb = true`. Mold stays off.
 
-Apply `overlays.default` so `pkgs.bitcoind` and `pkgs.elementsd` are this project's Core 32.2 and Elements 23.3.3, or set `services.splora.bitcoindPackage` and `services.splora.elementsdPackage` from those packages.
+Apply `overlays.default` so `pkgs.bitcoind` and `pkgs.elementsd` are this project's Core 32.2 and Elements 23.3.4, or set `services.splora.bitcoindPackage` and `services.splora.elementsdPackage` from those packages.
 
 ## Build and check
 
@@ -94,6 +94,15 @@ Operator recipes in `justfile` (read at write time): `check-local`, `check-remot
 | `just check-remote` | Of-record remote flake checks. Eval is `--eval-store auto` on this machine. Builds stay on the remote builder via `--store ssh-ng` and `--option max-jobs 0`. The recipe holds the **file lock** on the builder for the whole run. Do not steal that file lock. |
 | `just check-remote-release` | Same store flags and file lock as `check-remote`. Copies and builds `packages.x86_64-linux.{splora,splora-liquid,splora-http,rocksdbMoldLink,getExeMainProgram,bitcoind,bitcoind-knots,datum}`. Verifies Core `bitcoind -version` contains `v32.2.0`, Knots `v29.5.1.knots20260508` with `-march=x86-64-v3` and no `-march=native` (drv flags plus `nix log` on the builder when the current captured log is a cache hit), and `datum_gateway --version` contains `v0.5.0-beta`. |
 | `just install` | Realizes `.#splora` and `.#splora-liquid` on the remote builder (`--option max-jobs 0`, `--eval-store auto`, `nix copy --derivation`). Copies realized outputs onto the local store (`nix copy --from`). Pins local GC-root out-links under `${XDG_STATE_HOME:-$HOME/.local/state}/splora/` (`splora` and `splora-liquid`), tees the log to `.cache/install-*.log`, then runs `--version` on both. If a signed `nix copy --from` fails because of signatures, the recipe retries with `--no-check-sigs` as a fallback only. The recipe holds the file lock on the builder for the whole run. |
+
+GitHub CI clippy is four feature combinations, each `--all-targets -- -D warnings`:
+
+- `cargo clippy --all-targets -- -D warnings` (`clippyDefaultAllTargets`)
+- `cargo clippy -F electrum-discovery --all-targets -- -D warnings` (`clippyElectrumDiscoveryAllTargets`)
+- `cargo clippy -F liquid --all-targets -- -D warnings` (`clippyLiquidAllTargets`)
+- `cargo clippy -F electrum-discovery,liquid --all-targets -- -D warnings` (`clippyElectrumDiscoveryLiquidAllTargets`)
+
+`just check-remote` copies and builds those four flake checks. `just check-local` lists those four cargo clippy commands. Named tests: `electrum_start_without_unix_socket_does_not_bind_tcp`, `clippyDefaultAllTargets`, `clippyElectrumDiscoveryAllTargets`, `clippyLiquidAllTargets`, `clippyElectrumDiscoveryLiquidAllTargets`, `check_remote_copies_four_ci_clippy_flake_checks`, and `check_local_lists_four_ci_clippy_commands`. The four remote recipes wait more than 1800 seconds in the file-lock queue so other projects finish first; timeout or interrupt cleans the entire local and remote process tree (`remote_recipes_file_lock_wait_exceeds_other_projects`, `remote_recipes_file_lock_cleanup_kills_local_and_remote_process_tree`). The file-lock waiter reaches remote bash without a fish login shell parsing `$$` (`remote_recipes_file_lock_waiter_reaches_bash_without_fish_parsing_pid`). Tests are contracts. Changing or deleting a named test changes the contract and needs the owner's approval.
 
 Fetch uses crates.io plus `Cargo.lock`. `just check-local` runs cargo-deny and cargo-audit. How to add a crate is in [doc/supply-chain.md](doc/supply-chain.md).
 

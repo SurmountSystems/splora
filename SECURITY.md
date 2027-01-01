@@ -22,4 +22,4 @@ Give maintainers a reasonable opportunity to release a fix before disclosing the
 
 This tree's Surmount packaging pin is rustc 1.101.0 (`rust-toolchain.toml` and `Cargo.toml` `rust-version`). Do not treat a mempool/electrs rustc 1.88 or edition 2018 pin as this tree's toolchain.
 
-The appliance Bitcoin Core pin is **32.2**. CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left 31.1. Appliance policy (NixOS units, Bitcoin Core 32.2, Elements 23.3.3, unix sockets, NIP-98) lives in [FORK.md](FORK.md).
+The appliance Bitcoin Core pin is **32.2**. CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left 31.1. Appliance policy (NixOS units, Bitcoin Core 32.2, Elements 23.3.4, unix sockets, NIP-98) lives in [FORK.md](FORK.md).

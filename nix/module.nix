@@ -35,7 +35,7 @@
 # /var/lib/elementsd/liquid. --db-dir stays under /var/lib/splora.
 # Non-null hddBlocksDir must be an absolute path, must not be a
 # /nix/store path, and must not overlap dbDir / assetDbPath.
-# -blocksdir is daemonBlocksdir (Core 32.2 / Elements 23.3.3 then
+# -blocksdir is daemonBlocksdir (Core 32.2 / Elements 23.3.4 then
 # append nested <net>/blocks). Indexer --blocks-dir is
 # indexerBlocksDir. hddBlocksDir = null restores -blocksdir equal to
 # -datadir under /var/lib. tmpfiles never mkdir /mnt/hdd or
@@ -512,7 +512,7 @@ let
             Appliance defaults are /var/lib/bitcoind/<net> and
             /var/lib/elementsd/liquid. Local daemons keep -datadir and
             -rpccookiefile there. When hddBlocksDir is set, -blocksdir is
-            daemonBlocksdir on the HDD (Core 32.2 / Elements 23.3.3 append
+            daemonBlocksdir on the HDD (Core 32.2 / Elements 23.3.4 append
             nested <net>/blocks) and the indexer gets --blocks-dir from
             indexerBlocksDir. hddBlocksDir = null restores -blocksdir equal
             to this datadir. jsonrpcImport defaults true. Null daemonDir is

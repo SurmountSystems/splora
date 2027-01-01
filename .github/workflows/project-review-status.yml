@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   project-automation:
-    uses: mempool/.github/.github/workflows/project-board-automation.yml@1b41bb42b0876d8469dc5c5878711aeffb678266 # master
+    uses: mempool/.github/.github/workflows/project-board-automation.yml@7cbb8574f897e438b2ee14ce9121f3723e641de2 # master
     with:
       project-number: 8
     secrets:

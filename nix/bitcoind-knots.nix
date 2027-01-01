@@ -14,7 +14,7 @@
 # Knots 29 has no ENABLE_IPC; WITH_MULTIPROCESS stays off in upstream CMake.
 #
 # hash is the unpacked fetchFromGitHub NAR SRI from
-# /tmp/s5-daemons-prefetch.log on surmount-2 (SAMPLED_knots, 2026-12-31).
+# /tmp/s5-daemons-prefetch.log (SAMPLED_knots, 2026-12-31).
 {
   lib,
   stdenv,
@@ -88,7 +88,7 @@ stdenv.mkDerivation {
   # cmake -L does not print compiler flags. Cached builds have no
   # tagged lines in a later captured log. These tagged prints match
   # nix/bitcoind.nix so check-remote-release can grep the knots nix
-  # log on surmount-2.
+  # log.
   preConfigure = ''
     echo "SPLORA_BITCOIND_KNOTS_NIX_CFLAGS_COMPILE=''${NIX_CFLAGS_COMPILE}"
     echo "SPLORA_BITCOIND_KNOTS_NIX_CXXFLAGS_COMPILE=''${NIX_CXXFLAGS_COMPILE}"

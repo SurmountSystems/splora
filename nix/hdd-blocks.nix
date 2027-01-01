@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Unlicense
 #
 # HDD block-file path helpers for services.splora.hddBlocksDir.
-# Bitcoin Core 32.2 and Elements 23.3.3 append <net>/blocks (blocks on
+# Bitcoin Core 32.2 and Elements 23.3.4 append <net>/blocks (blocks on
 # mainnet-like chains) under -blocksdir. -datadir and -rpccookiefile stay
 # under /var/lib. Unknown network names fail the attr lookup; this file
 # does not invent aliases.

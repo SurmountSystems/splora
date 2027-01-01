@@ -25,38 +25,6 @@ impl ElectrumListenPlan {
     }
 }
 
-#[cfg(test)]
-mod listen_plan_tests {
-    use super::ElectrumListenPlan;
-    use std::path::Path;
-
-    /// Named contract: omitting `--rpc-socket-file` does not bind Electrum TCP.
-    #[test]
-    fn electrum_start_without_unix_socket_does_not_bind_tcp() {
-        let plan = ElectrumListenPlan::from_rpc_socket_file(None);
-        assert_eq!(plan, ElectrumListenPlan::HttpOnly);
-        assert!(!plan.binds_tcp());
-        let with_unix =
-            ElectrumListenPlan::from_rpc_socket_file(Some(Path::new("/run/splora/electrum.sock")));
-        assert!(!with_unix.binds_tcp());
-        match with_unix {
-            ElectrumListenPlan::Unix(p) => {
-                assert_eq!(p, Path::new("/run/splora/electrum.sock"));
-            }
-            ElectrumListenPlan::HttpOnly => panic!("unix path should select the unix listener"),
-        }
-        let src = include_str!("server.rs");
-        assert!(
-            src.contains("ElectrumListenPlan::HttpOnly"),
-            "start_acceptor must take the HTTP-only branch instead of TCP"
-        );
-        assert!(
-            !src.contains("ConnectionListener::new_tcp("),
-            "do not call new_tcp from the Electrum acceptor"
-        );
-    }
-}
-
 #[cfg(feature = "electrum-discovery")]
 mod client;
 #[cfg(feature = "electrum-discovery")]
@@ -171,5 +139,37 @@ impl<'de> Deserialize<'de> for ProtocolVersion {
     {
         let s = String::deserialize(deserializer)?;
         FromStr::from_str(&s).map_err(de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod listen_plan_tests {
+    use super::ElectrumListenPlan;
+    use std::path::Path;
+
+    /// Named contract: omitting `--rpc-socket-file` does not bind Electrum TCP.
+    #[test]
+    fn electrum_start_without_unix_socket_does_not_bind_tcp() {
+        let plan = ElectrumListenPlan::from_rpc_socket_file(None);
+        assert_eq!(plan, ElectrumListenPlan::HttpOnly);
+        assert!(!plan.binds_tcp());
+        let with_unix =
+            ElectrumListenPlan::from_rpc_socket_file(Some(Path::new("/run/splora/electrum.sock")));
+        assert!(!with_unix.binds_tcp());
+        match with_unix {
+            ElectrumListenPlan::Unix(p) => {
+                assert_eq!(p, Path::new("/run/splora/electrum.sock"));
+            }
+            ElectrumListenPlan::HttpOnly => panic!("unix path should select the unix listener"),
+        }
+        let src = include_str!("server.rs");
+        assert!(
+            src.contains("ElectrumListenPlan::HttpOnly"),
+            "start_acceptor must take the HTTP-only branch instead of TCP"
+        );
+        assert!(
+            !src.contains("ConnectionListener::new_tcp("),
+            "do not call new_tcp from the Electrum acceptor"
+        );
     }
 }

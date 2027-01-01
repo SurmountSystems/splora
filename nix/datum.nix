@@ -7,7 +7,7 @@
 # v0.5.0-beta. This tree does not vendor C.
 #
 # hash is the unpacked fetchFromGitHub NAR SRI from
-# /tmp/s5-daemons-prefetch.log on surmount-2 (SAMPLED_datum, 2026-12-31).
+# /tmp/s5-daemons-prefetch.log (SAMPLED_datum, 2026-12-31).
 # No credentials in this expression. Runtime pool address and RPC
 # secrets stay out of the Nix store.
 {

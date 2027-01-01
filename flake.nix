@@ -10,42 +10,41 @@
     self.submodules = true;
 
     # Pin input URLs to full revs (surmount-server determinate-nix style).
-    # nixos-unstable cdaea047fcab9e534ffff5011e32872ec500665d, read 2026-12-26
-    # (commit date 2026-12-24). Subject: mtr: fix build on darwin and
-    # modernize (#606959). Do not float nixos-unstable.
-    nixpkgs.url = "github:NixOS/nixpkgs/cdaea047fcab9e534ffff5011e32872ec500665d";
+    # nixos-unstable 0a961f2ba865a8881a7689536f72d7a37a9b0c9b, read 2026-12-31
+    # (commit date 2026-12-29). Subject: python3Packages.xknxproject: 3.12.0
+    # -> 3.12.1 (#609152). Do not float nixos-unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/0a961f2ba865a8881a7689536f72d7a37a9b0c9b";
 
-    # rust-overlay d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3, read 2026-12-26
-    # (commit date 2026-12-24). Subject: manifest: update.
+    # rust-overlay a1f0647af3cee99ebb5588c72b326ec46437bd9f, read 2026-12-31
+    # (commit date 2026-12-31). Subject: manifest: update.
     # Confirmed manifests/stable/1.101.0.nix exists on this rev
     # (`v="1.101.0"`). Do not float master.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay/d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3";
+      url = "github:oxalica/rust-overlay/a1f0647af3cee99ebb5588c72b326ec46437bd9f";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Crane d34be037e76a38deabf3b0e5605781e667f806f0, read 2026-12-26
-    # (commit date 2026-12-18). Subject: Update internal flake.lock
-    # (#1109). Do not float master.
-    crane.url = "github:ipetkov/crane/d34be037e76a38deabf3b0e5605781e667f806f0";
+    # Crane 4686550ff7a79ed02bde8837276354f25a9a88fd, read 2026-12-31
+    # (commit date 2026-12-30). Subject: Update CHANGELOG. Do not float
+    # master.
+    crane.url = "github:ipetkov/crane/4686550ff7a79ed02bde8837276354f25a9a88fd";
 
     # Blockstream Liquid asset registry data only.
-    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-26
+    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-31
     # (commit date 2026-12-06). Subject: add asset 6194b7f0...
-    # HEAD still this rev on 2026-12-26.
+    # HEAD still this rev on 2026-12-31.
     asset-registry = {
       url = "github:Blockstream/asset_registry_db/9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24";
       flake = false;
     };
 
-    # mempool/mempool 9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c,
-    # read 2026-12-26 (commit date 2026-12-26). Same gitlink as
-    # ref/mempool. Subject: Merge pull request #7083 from
-    # mempool/mononaut/stale-block-parent-lookups. frontend/shared
+    # mempool/mempool 11cc76f9385e5968151829a5f43fc1a9f6e5a1f8,
+    # read 2026-12-31 (commit date 2026-12-29). Subject: Merge pull request
+    # #7108 from mempool/orangesurf/static-research. frontend/shared
     # style_catalog and style_scan read frontend/src scss. flake
     # `self` gitlink is empty.
     mempool = {
-      url = "github:mempool/mempool/9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c";
+      url = "github:mempool/mempool/11cc76f9385e5968151829a5f43fc1a9f6e5a1f8";
       flake = false;
     };
   };
@@ -379,6 +378,58 @@
             }
           );
 
+          # GitHub Actions clippy matrix (.github/workflows/ci.yml).
+          # Four feature combinations, each --all-targets -- -D warnings.
+          # Keep the --all-features clippy check above. rustc 1.101.0
+          # via craneLib / rustToolchain.
+          clippyDefaultAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyDefaultAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDevBitcoinOnly;
+              cargoExtraArgs = commonArgs.cargoExtraArgs;
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyElectrumDiscoveryAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyElectrumDiscoveryAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F electrum-discovery";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyLiquidAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyLiquidAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F liquid";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyElectrumDiscoveryLiquidAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyElectrumDiscoveryLiquidAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F electrum-discovery,liquid";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
           fmt = craneLib.cargoFmt { inherit src; };
 
           frontendShared = mkFrontendQuality {
@@ -543,6 +594,10 @@
             nextest
             sploraNextestBitcoinOnly
             clippy
+            clippyDefaultAllTargets
+            clippyElectrumDiscoveryAllTargets
+            clippyLiquidAllTargets
+            clippyElectrumDiscoveryLiquidAllTargets
             fmt
             frontendShared
             frontendWeb
@@ -1510,6 +1565,10 @@
         {
           nextest = built.nextest;
           clippy = built.clippy;
+          clippyDefaultAllTargets = built.clippyDefaultAllTargets;
+          clippyElectrumDiscoveryAllTargets = built.clippyElectrumDiscoveryAllTargets;
+          clippyLiquidAllTargets = built.clippyLiquidAllTargets;
+          clippyElectrumDiscoveryLiquidAllTargets = built.clippyElectrumDiscoveryLiquidAllTargets;
           fmt = built.fmt;
           sploraNextestBitcoinOnly = built.sploraNextestBitcoinOnly;
           inherit nixosFiveInstances;
