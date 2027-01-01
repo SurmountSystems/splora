@@ -2,15 +2,16 @@
 name = "splora"
 version = "3.4.0-dev"
 authors = [
+    "Hunter Beast <hunter@surmount.systems>",
     "Roman Zeyde <me@romanzey.de>",
     "Nadav Ivgi <nadav@shesek.info>",
     "wiz <j@wiz.biz>",
-    "junderw <jonathan.underwood4649@gmail.com>"
+    "junderw <jonathan.underwood4649@gmail.com>",
 ]
-description = "An efficient re-implementation of Electrum Server in Rust"
+description = "Surmount production Bitcoin and Liquid indexer and explorer backend"
 license = "MIT"
-homepage = "https://github.com/mempool/electrs"
-repository = "https://github.com/mempool/electrs"
+homepage = "https://splora.surmount.systems"
+repository = "https://github.com/SurmountSystems/splora"
 publish = false
 keywords = ["bitcoin", "electrum", "server", "index", "database"]
 readme = "README.md"
@@ -24,7 +25,7 @@ name = "electrs"
 
 [[bin]]
 name = "splora"
-path = "src/bin/electrs.rs"
+path = "src/bin/splora.rs"
 
 [[bin]]
 name = "electrs"

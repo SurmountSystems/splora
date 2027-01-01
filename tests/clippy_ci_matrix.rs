@@ -144,10 +144,7 @@ fn check_local_lists_four_ci_clippy_commands() {
     );
     let lines: Vec<&str> = recipe.lines().map(str::trim).collect();
     for cmd in CI_CLIPPY_COMMANDS {
-        assert!(
-            lines.iter().any(|line| *line == cmd),
-            "check-local must list {cmd}"
-        );
+        assert!(lines.contains(&cmd), "check-local must list {cmd}");
     }
 }
 
@@ -184,10 +181,8 @@ fn file_lock_queue_wait_seconds(recipe: &str) -> u64 {
             let after = &search[i + 2..];
             let after = after.strip_prefix(' ').unwrap_or(after);
             let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if !digits.is_empty() {
-                if let Ok(n) = digits.parse::<u64>() {
-                    waits.push(n);
-                }
+            if let Ok(n) = digits.parse::<u64>() {
+                waits.push(n);
             }
             search = &search[i + 2..];
         }
