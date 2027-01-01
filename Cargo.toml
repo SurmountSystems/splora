@@ -2,15 +2,16 @@
 name = "splora"
 version = "3.4.0-dev"
 authors = [
+    "Hunter Beast <hunter@surmount.systems>",
     "Roman Zeyde <me@romanzey.de>",
     "Nadav Ivgi <nadav@shesek.info>",
     "wiz <j@wiz.biz>",
-    "junderw <jonathan.underwood4649@gmail.com>"
+    "junderw <jonathan.underwood4649@gmail.com>",
 ]
-description = "An efficient re-implementation of Electrum Server in Rust"
+description = "Surmount production Bitcoin and Liquid indexer and explorer backend"
 license = "MIT"
-homepage = "https://github.com/mempool/electrs"
-repository = "https://github.com/mempool/electrs"
+homepage = "https://splora.surmount.systems"
+repository = "https://github.com/SurmountSystems/splora"
 publish = false
 keywords = ["bitcoin", "electrum", "server", "index", "database"]
 readme = "README.md"
@@ -24,7 +25,7 @@ name = "electrs"
 
 [[bin]]
 name = "splora"
-path = "src/bin/electrs.rs"
+path = "src/bin/splora.rs"
 
 [[bin]]
 name = "electrs"
@@ -76,7 +77,7 @@ itertools = "0.16"
 lazy_static = "1.5.1"
 libc = "0.2"
 # 0.4.35 dropped default std. set_boxed_logger needs alloc (via std).
-log = { version = "0.4.34", features = ["std"] }
+log = { version = "0.4.35", features = ["std"] }
 socket2 = { version = "0.6", features = ["all"] }
 nostr = { version = "0.45.12", default-features = false, features = ["std", "os-rng", "nip98"] }
 # nostr 0.45.12 still requires faster-hex ">=0.10.0, <2.2.0". crates.io
@@ -96,11 +97,18 @@ ppp = "2.3.0"
 # `postgres` 0.19 has no `runtime` feature (that is tokio-postgres).
 postgres = "0.19"
 rayon = "1.12.0"
+# 0.25.0 failed vs nixpkgs librocksdb.so.10: slice_transform.rs E0061/E0308
+# (ffi::rocksdb_slicetransform_create 5 args vs bindings requiring 6).
+# Log: .cache/rocksdb-0.25-attempt-1798592750.log. Keep 0.24.0 / librocksdb-sys
+# 0.17.3+10.4.2 so useSystemRocksdb still links librocksdb.so.10.
 rocksdb = "0.24.0"
 serde = "1.0.230"
 serde_derive = "1.0.230"
-serde_json = "1.0.157"
-sha2 = "0.11.1"
+serde_json = "1.0.158"
+sha2 = "0.11.3"
+# Knots v2 header PoW (`CBlockHeader::GetHash` BLAKE2b-256, no key).
+# crates.io latest sampled 2026-12-29: 0.11.0. Fetch is crates.io.
+blake2 = "0.11"
 signal-hook = "0.4"
 # stderrlog 0.6.0 pulls unmaintained chrono (RUSTSEC-2026-0543). Logging is
 # src/stderr_log.rs with jiff timestamps.

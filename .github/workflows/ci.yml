@@ -48,6 +48,7 @@ jobs:
       - name: Require rustc 1.101.0
         run: |
           rustc --version | grep -F 1.101.0 || { echo "rustc is not 1.101.0"; rustc --version; exit 1; }
+      - run: cargo test --lib
       - run: cargo test --lib --all-features
 
   compile-freebsd:
@@ -66,7 +67,7 @@ jobs:
           target
         key: freebsd-${{ env.FREEBSD_VER }}-cargo-checks-${{ hashFiles('**/Cargo.lock') }}
     - name: Compile Checks in FreeBSD
-      uses: vmactions/freebsd-vm@d0518f912576ae759075aa00fb9fe27037940271 # v1.5.4
+      uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
       with:
         usesh: true
         release: "${{ env.FREEBSD_VER }}"
@@ -121,4 +122,4 @@ jobs:
         run: |
           rustc --version | grep -F 1.101.0 || { echo "rustc is not 1.101.0"; rustc --version; exit 1; }
       - name: Clippy with Features = ${{ matrix.features }}
-        run: cargo clippy ${{ matrix.features }} -- -D warnings
+        run: cargo clippy ${{ matrix.features }} --all-targets -- -D warnings

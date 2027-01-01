@@ -545,12 +545,25 @@ fn script_from_address_key(orig: &str, canon: &str, network: Network) -> Option<
     parse_address_script(orig, network)
 }
 
+/// Address encoding network for MWCK parse. Testnet5 uses the same params as
+/// `BNetwork::Testnet4` (Bech32 `tb`, Base58 111/196). Xbt uses Bitcoin mainnet.
+#[cfg(not(feature = "liquid"))]
+fn bitcoin_address_network(network: Network) -> bitcoin::Network {
+    match network {
+        Network::Bitcoin | Network::Xbt => bitcoin::Network::Bitcoin,
+        Network::Testnet => bitcoin::Network::Testnet,
+        Network::Testnet4 | Network::Testnet5 => bitcoin::Network::Testnet4,
+        Network::Regtest => bitcoin::Network::Regtest,
+        Network::Signet => bitcoin::Network::Signet,
+    }
+}
+
 fn parse_address_script(addr: &str, network: Network) -> Option<Script> {
     #[cfg(not(feature = "liquid"))]
     {
         use bitcoin::address::NetworkUnchecked;
         let unchecked: bitcoin::Address<NetworkUnchecked> = addr.parse().ok()?;
-        let bnetwork = bitcoin::Network::from(network);
+        let bnetwork = bitcoin_address_network(network);
         let testnet_family = [
             bitcoin::Network::Testnet,
             bitcoin::Network::Regtest,
@@ -1559,5 +1572,193 @@ mod tests {
             .expect("confirmed");
         assert_eq!(confirmed.len(), 1);
         assert_eq!(confirmed[0]["txid"], new_tx["txid"]);
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    fn p2pkh_script() -> Script {
+        Script::from(
+            hex::decode("76a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1888ac").expect("p2pkh hex"),
+        )
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    fn p2sh_script() -> Script {
+        Script::from(
+            hex::decode("a91462e907b15cbf27d5425399ebf6f0fb50ebb88f1887").expect("p2sh hex"),
+        )
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    fn addr_for(script: &Script, bnetwork: bitcoin::Network) -> String {
+        bitcoin::Address::from_script(script, bnetwork)
+            .expect("script to address")
+            .to_string()
+    }
+
+    fn start_script() -> &'static str {
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/start"))
+    }
+
+    fn start_case_index(src: &str, label: &str) -> usize {
+        let tab = format!("\n\t{label})\n");
+        let space = format!("\n    {label})\n");
+        src.find(&tab)
+            .or_else(|| src.find(&space))
+            .unwrap_or_else(|| panic!("start case `{label}` missing"))
+    }
+
+    /// Named contract: testnet5 uses the same address params as testnet4 /
+    /// `BNetwork::Testnet4` (Bech32 `tb`, Base58 pubkey 111 / script 196).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn testnet5_parse_address_script_matches_testnet4() {
+        assert_eq!(
+            bitcoin_address_network(Network::Testnet5),
+            bitcoin::Network::Testnet4
+        );
+        assert_eq!(
+            bitcoin::Network::from(Network::Testnet5),
+            bitcoin::Network::Testnet4
+        );
+        let tb = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+        let script_t4 = parse_address_script(tb, Network::Testnet4).expect("testnet4 tb1");
+        let script_t5 = parse_address_script(tb, Network::Testnet5).expect("testnet5 tb1");
+        assert_eq!(script_t4, script_t5);
+        let bc = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+        assert!(
+            parse_address_script(bc, Network::Testnet5).is_none(),
+            "testnet5 must reject mainnet bech32"
+        );
+
+        let pkh = addr_for(&p2pkh_script(), bitcoin::Network::Testnet4);
+        let pkh_payload = bitcoin::base58::decode_check(&pkh).expect("p2pkh base58");
+        assert_eq!(pkh_payload[0], 111, "testnet5 p2pkh version is 111");
+        let pkh_t4 = parse_address_script(&pkh, Network::Testnet4).expect("t4 p2pkh");
+        let pkh_t5 = parse_address_script(&pkh, Network::Testnet5).expect("t5 p2pkh");
+        assert_eq!(pkh_t4, pkh_t5);
+
+        let sh = addr_for(&p2sh_script(), bitcoin::Network::Testnet4);
+        let sh_payload = bitcoin::base58::decode_check(&sh).expect("p2sh base58");
+        assert_eq!(sh_payload[0], 196, "testnet5 p2sh version is 196");
+        let sh_t4 = parse_address_script(&sh, Network::Testnet4).expect("t4 p2sh");
+        let sh_t5 = parse_address_script(&sh, Network::Testnet5).expect("t5 p2sh");
+        assert_eq!(sh_t4, sh_t5);
+    }
+
+    /// Named contract: xbt addresses use bitcoin mainnet params
+    /// (`Xbt` -> `BNetwork::Bitcoin`, Base58 pubkey 0 / script 5).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn xbt_parse_address_script_matches_bitcoin() {
+        assert_eq!(
+            bitcoin_address_network(Network::Xbt),
+            bitcoin::Network::Bitcoin
+        );
+        assert_eq!(
+            bitcoin::Network::from(Network::Xbt),
+            bitcoin::Network::Bitcoin
+        );
+        let bc = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+        let script_btc = parse_address_script(bc, Network::Bitcoin).expect("bitcoin bc1");
+        let script_xbt = parse_address_script(bc, Network::Xbt).expect("xbt bc1");
+        assert_eq!(script_btc, script_xbt);
+        let tb = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+        assert!(
+            parse_address_script(tb, Network::Xbt).is_none(),
+            "xbt must reject testnet bech32"
+        );
+
+        let pkh = addr_for(&p2pkh_script(), bitcoin::Network::Bitcoin);
+        let pkh_payload = bitcoin::base58::decode_check(&pkh).expect("p2pkh base58");
+        assert_eq!(pkh_payload[0], 0, "xbt p2pkh version is 0");
+        let pkh_btc = parse_address_script(&pkh, Network::Bitcoin).expect("btc p2pkh");
+        let pkh_xbt = parse_address_script(&pkh, Network::Xbt).expect("xbt p2pkh");
+        assert_eq!(pkh_btc, pkh_xbt);
+
+        let sh = addr_for(&p2sh_script(), bitcoin::Network::Bitcoin);
+        let sh_payload = bitcoin::base58::decode_check(&sh).expect("p2sh base58");
+        assert_eq!(sh_payload[0], 5, "xbt p2sh version is 5");
+        let sh_btc = parse_address_script(&sh, Network::Bitcoin).expect("btc p2sh");
+        let sh_xbt = parse_address_script(&sh, Network::Xbt).expect("xbt p2sh");
+        assert_eq!(sh_btc, sh_xbt);
+    }
+
+    /// Named contract: `start` case accepts `testnet5`. USAGE lists it.
+    /// Case labels are exact matches, listed in USAGE order (testnet5,
+    /// testnet4, then testnet).
+    #[test]
+    fn start_case_accepts_testnet5() {
+        let start = start_script();
+        assert!(
+            start.contains("|testnet5|") || start.contains("|testnet5)"),
+            "USAGE must list testnet5"
+        );
+        assert!(
+            start.contains("NETWORK=testnet5"),
+            "testnet5 case must set NETWORK=testnet5"
+        );
+        let t5 = start_case_index(start, "testnet5");
+        let t3 = start_case_index(start, "testnet");
+        assert!(
+            t5 < t3,
+            "start lists testnet5 before testnet in USAGE order, got testnet5 at {t5} and testnet at {t3}"
+        );
+        assert!(
+            !start.contains("prefix glob"),
+            "testnet5 ordering comment must not claim a prefix glob; case labels are exact"
+        );
+        assert!(
+            start.contains("USAGE order"),
+            "testnet5 ordering comment must match actual flag order (USAGE order)"
+        );
+        assert!(
+            !start.contains("-testnet5") && !start.contains("-chain=testnet5"),
+            "start launches electrs, not bitcoind; chain flags live in nix"
+        );
+        assert!(
+            !start.contains("18353") && !start.contains("40005") && !start.contains("55224"),
+            "start does not map testnet5 ports; those live in config.rs / nix"
+        );
+    }
+
+    /// Named contract: `start` case accepts `xbt`. USAGE lists it.
+    /// Signet stays a signet case; public /signet 307 to mutinynet is not this launcher.
+    #[test]
+    fn start_case_accepts_xbt() {
+        let start = start_script();
+        assert!(
+            start.contains("|xbt|") || start.contains("|xbt)"),
+            "USAGE must list xbt"
+        );
+        assert!(
+            start.contains("NETWORK=xbt"),
+            "xbt case must set NETWORK=xbt"
+        );
+        let _ = start_case_index(start, "xbt");
+        let _ = start_case_index(start, "signet");
+        assert!(
+            start.contains("NETWORK=signet"),
+            "signet case must keep NETWORK=signet"
+        );
+        assert!(
+            !start.to_ascii_lowercase().contains("mutinynet"),
+            "start must not map signet to mutinynet; that 307 lives in http_front"
+        );
+        assert!(
+            !start.contains("8334") && !start.contains("50006") && !start.contains("6224"),
+            "start does not map xbt ports; those live in config.rs / nix"
+        );
+        assert!(
+            start.contains("DAEMON_DIR=\"${HOME}/xbt\""),
+            "xbt --daemon-dir must be ${{HOME}}/xbt (nix datadirSubdir = xbt), not shared mainnet ${{HOME}}/blocks"
+        );
+        assert!(
+            start.contains("--daemon-dir \"${DAEMON_DIR}\""),
+            "start must pass DAEMON_DIR to --daemon-dir"
+        );
+        assert!(
+            !start.contains("--daemon-dir \"${HOME}\""),
+            "xbt must not pass --daemon-dir ${{HOME}}; Network::Xbt adds no subdirectory"
+        );
     }
 }

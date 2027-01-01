@@ -751,6 +751,65 @@ pub fn testnet4_base_module_skip() {
     assert_base_module_skip("testnet4");
 }
 
+/// Default painted switcher. Direct `/testnet5` and `/xbt` URLs still parse.
+pub const DEFAULT_SWITCHER: [&str; 5] = ["mainnet", "testnet", "testnet4", "signet", "liquid"];
+
+/// URL routing includes opt-in testnet5 and xbt. Signet is not a backend.
+pub const ALL_URL_NETWORKS: [&str; 7] = [
+    "mainnet",
+    "testnet",
+    "testnet4",
+    "testnet5",
+    "mutinynet",
+    "liquid",
+    "xbt",
+];
+
+/// Direct `/testnet5` URLs still parse. They are not a default painted
+/// switcher network.
+pub fn testnet5_opt_in_url_is_not_a_painted_switcher_network() {
+    assert!(
+        !DEFAULT_SWITCHER.contains(&"testnet5"),
+        "testnet5 is not a default painted switcher network"
+    );
+    assert!(
+        ALL_URL_NETWORKS.contains(&"testnet5"),
+        "direct /testnet5 URLs still parse"
+    );
+    assert_base_module_skip("testnet5");
+    let hit = crate::search_address_match(
+        "tb1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3q0sl5k7",
+        "testnet5",
+    );
+    assert!(
+        hit.matches_address_shape,
+        "direct /testnet5 URLs still parse tb addresses"
+    );
+    assert!(hit.address_valid);
+    assert!(hit.offers_go_to);
+}
+
+/// Direct `/xbt` URLs still parse. They are not a default painted
+/// switcher network.
+pub fn xbt_opt_in_url_is_not_a_painted_switcher_network() {
+    assert!(
+        !DEFAULT_SWITCHER.contains(&"xbt"),
+        "xbt is not a default painted switcher network"
+    );
+    assert!(
+        ALL_URL_NETWORKS.contains(&"xbt"),
+        "direct /xbt URLs still parse"
+    );
+    assert_base_module_skip("xbt");
+    let hit = crate::search_address_match("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", "xbt");
+    assert!(
+        hit.matches_address_shape,
+        "direct /xbt URLs still parse bc addresses"
+    );
+    assert!(hit.address_valid);
+    assert!(hit.offers_go_to);
+}
+
 /// ChannelBoxComponent `should create`. LND REST graph plus channel-box INode.
 pub fn lightning_channel_box() {
     let graph = crate::parse_lightning_graph(LND_GRAPH).expect("lnd_graph");

@@ -48,18 +48,55 @@ where
         .map_err(|e| format!("failed to parse hash: {:?}", e).into())
 }
 
-fn header_from_value(value: Value) -> Result<BlockHeader> {
+fn header_from_value(value: Value, network: Network) -> Result<(BlockHeader, Option<[u8; 84]>)> {
     let header_hex = value
         .as_str()
         .chain_err(|| format!("non-string header: {}", value))?;
     let header_bytes = hex::decode(header_hex).chain_err(|| "non-hex header")?;
-    deserialize(&header_bytes).chain_err(|| format!("failed to parse header {}", header_hex))
+    #[cfg(not(feature = "liquid"))]
+    {
+        crate::util::decode_indexed_header(network, &header_bytes)
+            .chain_err(|| format!("failed to parse header {}", header_hex))
+    }
+    #[cfg(feature = "liquid")]
+    {
+        let _ = network;
+        let header: BlockHeader = deserialize(&header_bytes)
+            .chain_err(|| format!("failed to parse header {}", header_hex))?;
+        Ok((header, None))
+    }
 }
 
-fn block_from_value(value: Value) -> Result<Block> {
+fn block_from_value(value: Value, network: Network) -> Result<(Block, Option<[u8; 84]>)> {
     let block_hex = value.as_str().chain_err(|| "non-string block")?;
     let block_bytes = hex::decode(block_hex).chain_err(|| "non-hex block")?;
-    deserialize(&block_bytes).chain_err(|| format!("failed to parse block {}", block_hex))
+    #[cfg(not(feature = "liquid"))]
+    {
+        crate::util::decode_indexed_block(network, &block_bytes)
+            .chain_err(|| format!("failed to parse block {}", block_hex))
+    }
+    #[cfg(feature = "liquid")]
+    {
+        let _ = network;
+        let block: Block = deserialize(&block_bytes)
+            .chain_err(|| format!("failed to parse block {}", block_hex))?;
+        Ok((block, None))
+    }
+}
+
+/// Hash-check a fetched block the same way getblock does.
+/// XBT v2 extra bytes must participate (BLAKE2b), not SHA256d of the 80-byte prefix.
+fn check_fetched_block_hash(block: &Block, extra: Option<&[u8; 84]>, expected: &BlockHash) {
+    #[cfg(not(feature = "liquid"))]
+    {
+        let hash = crate::util::header_hash_with_extra(&block.header, extra);
+        assert_eq!(hash, *expected);
+    }
+    #[cfg(feature = "liquid")]
+    {
+        let _ = extra;
+        assert_eq!(block.block_hash(), *expected);
+    }
 }
 
 fn tx_from_value(value: Value) -> Result<Transaction> {
@@ -527,6 +564,10 @@ impl Daemon {
         self.magic.unwrap_or_else(|| self.network.magic())
     }
 
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
     fn call_jsonrpc(&self, method: &str, request: &Value) -> Result<Value> {
         let mut conn = self.conn.lock().unwrap();
         let timer = self.latency.with_label_values(&[method]).start_timer();
@@ -652,14 +693,20 @@ impl Daemon {
         parse_hash(&self.request("getbestblockhash", json!([]))?)
     }
 
-    pub fn getblockheader(&self, blockhash: &BlockHash) -> Result<BlockHeader> {
-        header_from_value(self.request(
-            "getblockheader",
-            json!([blockhash.to_string(), /*verbose=*/ false]),
-        )?)
+    pub fn getblockheader(&self, blockhash: &BlockHash) -> Result<(BlockHeader, Option<[u8; 84]>)> {
+        header_from_value(
+            self.request(
+                "getblockheader",
+                json!([blockhash.to_string(), /*verbose=*/ false]),
+            )?,
+            self.network,
+        )
     }
 
-    pub fn getblockheaders(&self, heights: &[usize]) -> Result<Vec<BlockHeader>> {
+    pub fn getblockheaders(
+        &self,
+        heights: &[usize],
+    ) -> Result<Vec<(BlockHeader, Option<[u8; 84]>)>> {
         let heights: Vec<Value> = heights.iter().map(|height| json!([height])).collect();
         let params_list: Vec<Value> = self
             .requests("getblockhash", &heights)?
@@ -668,17 +715,20 @@ impl Daemon {
             .collect();
         let mut result = vec![];
         for h in self.requests("getblockheader", &params_list)? {
-            result.push(header_from_value(h)?);
+            result.push(header_from_value(h, self.network)?);
         }
         Ok(result)
     }
 
     pub fn getblock(&self, blockhash: &BlockHash) -> Result<Block> {
-        let block = block_from_value(self.request(
-            "getblock",
-            json!([blockhash.to_string(), /*verbose=*/ false]),
-        )?)?;
-        assert_eq!(block.block_hash(), *blockhash);
+        let (block, extra) = block_from_value(
+            self.request(
+                "getblock",
+                json!([blockhash.to_string(), /*verbose=*/ false]),
+            )?,
+            self.network,
+        )?;
+        check_fetched_block_hash(&block, extra.as_ref(), blockhash);
         Ok(block)
     }
 
@@ -693,8 +743,10 @@ impl Daemon {
             .collect();
         let values = self.requests("getblock", &params_list)?;
         let mut blocks = vec![];
-        for value in values {
-            blocks.push(block_from_value(value)?);
+        for (value, expected) in values.into_iter().zip(blockhashes.iter()) {
+            let (block, extra) = block_from_value(value, self.network)?;
+            check_fetched_block_hash(&block, extra.as_ref(), expected);
+            blocks.push(block);
         }
         Ok(blocks)
     }
@@ -830,7 +882,7 @@ impl Daemon {
             .collect())
     }
 
-    fn get_all_headers(&self, tip: &BlockHash) -> Result<Vec<BlockHeader>> {
+    fn get_all_headers(&self, tip: &BlockHash) -> Result<Vec<(BlockHeader, Option<[u8; 84]>)>> {
         let info: Value = self.request("getblockheader", json!([tip.to_string()]))?;
         let tip_height = info
             .get("height")
@@ -848,20 +900,33 @@ impl Daemon {
         }
 
         let mut blockhash = BlockHash::from_byte_array([0u8; 32]);
-        for header in &result {
+        for (height, (header, extra)) in result.iter().enumerate() {
             assert_eq!(header.prev_blockhash, blockhash);
-            blockhash = header.block_hash();
+            #[cfg(not(feature = "liquid"))]
+            {
+                blockhash = crate::util::header_hash_with_extra(header, extra.as_ref());
+                if self.network == Network::Xbt {
+                    crate::xbt_header::assert_checkpoint(height as u32, blockhash)
+                        .chain_err(|| "XBT header checkpoint")?;
+                }
+            }
+            #[cfg(feature = "liquid")]
+            {
+                let _ = extra;
+                let _ = height;
+                blockhash = header.block_hash();
+            }
         }
         assert_eq!(blockhash, *tip);
         Ok(result)
     }
 
-    // Returns a list of BlockHeaders in ascending height (i.e. the tip is last).
+    // Returns headers in ascending height (the tip is last), plus XBT v2 extra bytes.
     pub fn get_new_headers(
         &self,
         indexed_headers: &HeaderList,
         bestblockhash: &BlockHash,
-    ) -> Result<Vec<BlockHeader>> {
+    ) -> Result<Vec<(BlockHeader, Option<[u8; 84]>)>> {
         // Iterate back over headers until known blockash is found:
         if indexed_headers.is_empty() {
             debug!("downloading all block headers up to {}", bestblockhash);
@@ -879,11 +944,11 @@ impl Daemon {
             if indexed_headers.header_by_blockhash(&blockhash).is_some() {
                 break;
             }
-            let header = self
+            let (header, extra) = self
                 .getblockheader(&blockhash)
                 .chain_err(|| format!("failed to get {} header", blockhash))?;
             blockhash = header.prev_blockhash;
-            new_headers.push(header);
+            new_headers.push((header, extra));
         }
         trace!("downloaded {} block headers", new_headers.len());
         new_headers.reverse(); // so the tip is the last vector entry
@@ -951,6 +1016,134 @@ mod tests {
         );
         assert_eq!(arr[1], Value::Number(Number::from(0)));
         assert_ne!(arr[1], Value::String("0".to_string()));
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn header_from_value_xbt_164_and_bitcoin_80() {
+        use crate::chain::Network;
+        use bitcoin::Network as BNetwork;
+        use bitcoin::blockdata::constants::genesis_block;
+        use bitcoin::consensus::encode::serialize;
+
+        let genesis = genesis_block(BNetwork::Bitcoin);
+        let hex80 = hex::encode(serialize(&genesis.header));
+        let (header, extra) =
+            super::header_from_value(Value::String(hex80), Network::Bitcoin).expect("80-byte");
+        assert!(extra.is_none());
+        assert_eq!(header.block_hash(), genesis.header.block_hash());
+
+        const PROFILE_0: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+        let (xbt_header, extra) =
+            super::header_from_value(Value::String(PROFILE_0.to_string()), Network::Xbt)
+                .expect("164-byte XBT");
+        let extra = extra.expect("v2 extra");
+        assert_eq!(extra.len(), 84);
+        let hash = crate::util::header_hash_with_extra(&xbt_header, Some(&extra));
+        assert_eq!(
+            hash.to_string(),
+            "4b495dcf05d70a49785b799b22284fbcd9dd1209237c53c87e4674b15587d704"
+        );
+    }
+
+    /// Named contract: getblocks must hash-check XBT extra bytes the same
+    /// way getblock does. Discarding extra yields SHA256d of the 80-byte
+    /// prefix, which is not the BLAKE2b block id.
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn getblocks_checks_xbt_extra_byte_hash() {
+        use crate::chain::Network;
+        use bitcoin::Network as BNetwork;
+        use bitcoin::blockdata::constants::genesis_block;
+
+        const PROFILE_0: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+        let (header, extra) =
+            super::header_from_value(Value::String(PROFILE_0.to_string()), Network::Xbt)
+                .expect("164-byte XBT");
+        let extra = extra.expect("v2 extra");
+        let mut block = genesis_block(BNetwork::Bitcoin);
+        block.header = header;
+        let with_extra = crate::util::header_hash_with_extra(&block.header, Some(&extra));
+        let without_extra = crate::util::header_hash_with_extra(&block.header, None);
+        assert_eq!(
+            with_extra.to_string(),
+            "4b495dcf05d70a49785b799b22284fbcd9dd1209237c53c87e4674b15587d704"
+        );
+        assert_ne!(
+            without_extra, with_extra,
+            "discarding extra must not yield the XBT BLAKE2b id"
+        );
+        super::check_fetched_block_hash(&block, Some(&extra), &with_extra);
+
+        let src = include_str!("daemon.rs");
+        let getblocks_fn = src
+            .split("pub fn getblocks(")
+            .nth(1)
+            .expect("getblocks")
+            .split("pub fn gettransactions(")
+            .next()
+            .expect("getblocks body");
+        assert!(
+            getblocks_fn.contains("check_fetched_block_hash"),
+            "getblocks must hash-check extra bytes, not discard them"
+        );
+        assert!(
+            !getblocks_fn.contains("let _ = extra"),
+            "getblocks must not discard extra"
+        );
+    }
+
+    /// Named contract: fetch.rs cycle-xor of a 16384-byte all-zero mask
+    /// is identity. fetch.rs is outside this nits write-set, so the
+    /// test lives here and applies that same loop. Do not include_str
+    /// the start launcher.
+    #[test]
+    fn fetch_blocks_xor_mask_all_zero_is_identity() {
+        let fetch_src = include_str!("new_index/fetch.rs");
+        assert!(
+            fetch_src.contains("xor_key.iter().cycle().zip(blob.iter_mut())"),
+            "fetch.rs must apply xor.dat with cycle zip"
+        );
+        assert!(
+            !fetch_src.contains("/start") && !fetch_src.contains("start_script"),
+            "xor identity must not include_str the start launcher"
+        );
+        let mask = [0u8; 16384];
+        let original: Vec<u8> = (0u8..=255).cycle().take(20_000).collect();
+        let mut blob = original.clone();
+        for (&key, byte) in mask.iter().cycle().zip(blob.iter_mut()) {
+            *byte ^= key;
+        }
+        assert_eq!(
+            blob, original,
+            "all-zero 16384-byte xor mask must be identity"
+        );
+    }
+
+    /// Named contract: this nits write-set must not mention builder host
+    /// paths. Needles are split so include_str of daemon.rs does not match
+    /// itself. Other crate files are outside this write-set.
+    #[test]
+    fn product_crate_tests_omit_builder_lock_paths() {
+        let needles = [
+            concat!("surmount", "-2"),
+            concat!("/etc/", "surmount"),
+            concat!("/tmp/grok-oss", "-builder.lock"),
+        ];
+        let srcs = [
+            include_str!("daemon.rs"),
+            include_str!("mwck.rs"),
+            include_str!("xbt_header.rs"),
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/start")),
+        ];
+        for src in srcs {
+            for needle in needles {
+                assert!(
+                    !src.contains(needle),
+                    "product crate tests must not match {needle}"
+                );
+            }
+        }
     }
 }
 

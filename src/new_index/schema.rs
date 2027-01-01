@@ -69,13 +69,13 @@ impl Store {
 
         let headers = if let Some(tip_hash) = txstore_db.get(b"t") {
             let tip_hash = deserialize(&tip_hash).expect("invalid chain tip in `t`");
-            let headers_map = load_blockheaders(&txstore_db);
+            let headers_map = load_blockheaders(&txstore_db, config.network_type);
             debug!(
                 "{} headers were loaded, tip at {:?}",
                 headers_map.len(),
                 tip_hash
             );
-            HeaderList::new(headers_map, tip_hash)
+            HeaderList::new_with_extra(headers_map, tip_hash)
         } else {
             HeaderList::empty()
         };
@@ -286,7 +286,15 @@ impl Indexer {
     fn get_new_headers(&self, daemon: &Daemon, tip: &BlockHash) -> Result<Vec<HeaderEntry>> {
         let headers = self.store.indexed_headers.read().unwrap();
         let new_headers = daemon.get_new_headers(&headers, tip)?;
-        let result = headers.order(new_headers);
+        let result = headers.order_with_extra(new_headers);
+
+        #[cfg(not(feature = "liquid"))]
+        if self.iconfig.network == Network::Xbt {
+            for entry in &result {
+                crate::xbt_header::assert_checkpoint(entry.height() as u32, *entry.hash())
+                    .chain_err(|| "XBT header checkpoint")?;
+            }
+        }
 
         if let Some(tip) = result.last() {
             info!("{:?} ({} left to index)", tip, result.len());
@@ -586,7 +594,7 @@ impl ChainQuery {
             // as <raw header><tx count varint><raw txs>
             let mut raw = Vec::with_capacity(meta.size as usize);
 
-            raw.append(&mut serialize(entry.header()));
+            raw.extend(entry.wire_bytes());
             raw.append(&mut serialize(&VarInt(txids.len() as u64)));
 
             for txid in txids {
@@ -1119,13 +1127,19 @@ impl ChainQuery {
             .collect()
     }
 
-    fn header_by_hash(&self, hash: &BlockHash) -> Option<HeaderEntry> {
+    pub fn header_by_hash(&self, hash: &BlockHash) -> Option<HeaderEntry> {
         self.store
             .indexed_headers
             .read()
             .unwrap()
             .header_by_blockhash(hash)
             .cloned()
+    }
+
+    /// On-wire header bytes: 164 for XBT v2, 80 for Bitcoin (and XBT SHA256d).
+    pub fn get_block_header_wire(&self, hash: &BlockHash) -> Option<Vec<u8>> {
+        let _timer = self.start_timer("get_block_header_wire");
+        Some(self.header_by_hash(hash)?.wire_bytes())
     }
 
     // Get the height of a blockhash, only if its part of the best chain
@@ -1312,17 +1326,13 @@ impl ChainQuery {
     }
 
     #[cfg(not(feature = "liquid"))]
-    pub fn get_merkleblock_proof(&self, txid: &Txid) -> Option<MerkleBlock> {
+    pub fn get_merkleblock_proof(&self, txid: &Txid) -> Option<(HeaderEntry, MerkleBlock)> {
         let _timer = self.start_timer("get_merkleblock_proof");
         let blockid = self.tx_confirming_block(txid)?;
         let headerentry = self.header_by_hash(&blockid.hash)?;
         let block_txids = self.get_block_txids(&blockid.hash)?;
-
-        Some(MerkleBlock::from_header_txids_with_predicate(
-            headerentry.header(),
-            &block_txids,
-            |t| t == txid,
-        ))
+        let merkleblock = merkleblock_from_indexed_header(&headerentry, &block_txids, txid);
+        Some((headerentry, merkleblock))
     }
 
     #[cfg(feature = "liquid")]
@@ -1339,6 +1349,17 @@ impl ChainQuery {
     pub fn asset_history_txids(&self, asset_id: &AssetId, limit: usize) -> Vec<(Txid, BlockId)> {
         self._history_txids(b'I', asset_id.as_byte_array(), limit)
     }
+}
+
+#[cfg(not(feature = "liquid"))]
+fn merkleblock_from_indexed_header(
+    entry: &HeaderEntry,
+    block_txids: &[Txid],
+    match_txid: &Txid,
+) -> MerkleBlock {
+    // rust-bitcoin MerkleBlock stores the 80-byte prefix. REST serializes
+    // `entry.wire_bytes()` and looks up height by `entry.hash()`.
+    MerkleBlock::from_header_txids_with_predicate(entry.header(), block_txids, |t| t == match_txid)
 }
 
 fn apply_utxo_delta<I>(
@@ -1394,13 +1415,27 @@ fn load_blockhashes(db: &DB, prefix: &[u8]) -> HashSet<BlockHash> {
         .collect()
 }
 
-fn load_blockheaders(db: &DB) -> HashMap<BlockHash, BlockHeader> {
+fn load_blockheaders(
+    db: &DB,
+    network: Network,
+) -> HashMap<BlockHash, (BlockHeader, Option<[u8; 84]>)> {
     db.iter_scan(&BlockRow::header_filter())
         .map(BlockRow::from_row)
         .map(|r| {
             let key: BlockHash = deserialize(&r.key.hash).expect("failed to parse BlockHash");
-            let value: BlockHeader = deserialize(&r.value).expect("failed to parse BlockHeader");
-            (key, value)
+            #[cfg(not(feature = "liquid"))]
+            {
+                let (header, extra) = crate::util::decode_indexed_header(network, &r.value)
+                    .expect("failed to parse BlockHeader");
+                (key, (header, extra))
+            }
+            #[cfg(feature = "liquid")]
+            {
+                let _ = network;
+                let value: BlockHeader =
+                    deserialize(&r.value).expect("failed to parse BlockHeader");
+                (key, (value, None))
+            }
         })
         .collect()
 }
@@ -1804,7 +1839,7 @@ impl BlockRow {
                 code: b'B',
                 hash: full_hash(block_entry.entry.hash().as_byte_array()),
             },
-            value: serialize(&block_entry.block.header),
+            value: block_entry.entry.wire_bytes(),
         }
     }
 

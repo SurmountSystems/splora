@@ -37,6 +37,7 @@ pub mod rest;
 pub mod signal;
 pub mod stderr_log;
 pub mod util;
+pub mod xbt_header;
 
 #[cfg(feature = "liquid")]
 pub mod elements;

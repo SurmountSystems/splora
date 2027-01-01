@@ -13,9 +13,10 @@ use crate::metrics::Metrics;
 use crate::mwck::{ClientState, MwckHub};
 use crate::new_index::{Query, SpendingInput, Utxo, compute_script_hash};
 use crate::util::{
-    BlockHeaderMeta, BlockId, FullHash, IsProvablyUnspendable, ScriptToAddr, ScriptToAsm,
-    SegwitDetection, TransactionStatus, create_socket, electrum_merkle, extract_tx_prevouts,
-    full_hash, get_innerscripts, get_tx_fee, has_prevout, is_coinbase, transaction_sigop_count,
+    BlockHeaderMeta, BlockId, FullHash, HeaderEntry, IsProvablyUnspendable, ScriptToAddr,
+    ScriptToAsm, SegwitDetection, TransactionStatus, create_socket, electrum_merkle,
+    extract_tx_prevouts, full_hash, get_innerscripts, get_tx_fee, has_prevout, is_coinbase,
+    transaction_sigop_count,
 };
 
 mod lightning;
@@ -26,6 +27,8 @@ mod statistics;
 
 #[cfg(not(feature = "liquid"))]
 use bitcoin::consensus::encode;
+#[cfg(not(feature = "liquid"))]
+use bitcoin::merkle_tree::MerkleBlock;
 
 #[cfg(feature = "liquid")]
 use std::str::FromStr;
@@ -146,7 +149,7 @@ impl BlockValue {
         let version = header.version;
 
         BlockValue {
-            id: header.block_hash().to_string(),
+            id: blockhm.header_entry.hash().to_string(),
             height: blockhm.header_entry.height() as u32,
             version,
             timestamp: header.time,
@@ -172,6 +175,27 @@ impl BlockValue {
             ext: Some(json!(header.ext)),
         }
     }
+}
+
+/// Hex for `GET /block/:hash/header`. XBT v2 must be 164 wire bytes, not the 80-byte prefix.
+fn rest_block_header_hex(entry: &HeaderEntry) -> String {
+    hex::encode(entry.wire_bytes())
+}
+
+#[cfg(not(feature = "liquid"))]
+fn rest_merkleblock_lookup_hash(entry: &HeaderEntry, merkleblock: &MerkleBlock) -> BlockHash {
+    let _ = merkleblock;
+    *entry.hash()
+}
+
+#[cfg(not(feature = "liquid"))]
+fn rest_merkleblock_proof_hex(entry: &HeaderEntry, merkleblock: &MerkleBlock) -> String {
+    let serialized = encode::serialize(merkleblock);
+    // rust-bitcoin MerkleBlock always encodes an 80-byte header first.
+    let rest = serialized.get(80..).unwrap_or(&[]);
+    let mut out = entry.wire_bytes();
+    out.extend_from_slice(rest);
+    hex::encode(out)
 }
 
 #[cfg(feature = "liquid")]
@@ -1426,13 +1450,11 @@ fn handle_request(
             let hash = hash
                 .parse::<BlockHash>()
                 .map_err(|err| HttpError::from(err.to_string()))?;
-            let header = query
+            let entry = query
                 .chain()
-                .get_block_header(&hash)
+                .header_by_hash(&hash)
                 .ok_or_else(|| HttpError::not_found("Block not found".to_string()))?;
-
-            let header_hex = hex::encode(encode::serialize(&header));
-            http_message(StatusCode::OK, header_hex, TTL_LONG)
+            http_message(StatusCode::OK, rest_block_header_hex(&entry), TTL_LONG)
         }
         (&Method::GET, Some(&"block"), Some(hash), Some(&"raw"), None, None) => {
             let hash = hash
@@ -2027,17 +2049,18 @@ fn handle_request(
                 .parse::<Txid>()
                 .map_err(|err| HttpError::from(err.to_string()))?;
 
-            let merkleblock = query.chain().get_merkleblock_proof(&hash).ok_or_else(|| {
-                HttpError::not_found("Transaction not found or is unconfirmed".to_string())
-            })?;
+            let (entry, merkleblock) =
+                query.chain().get_merkleblock_proof(&hash).ok_or_else(|| {
+                    HttpError::not_found("Transaction not found or is unconfirmed".to_string())
+                })?;
 
             let height = query
                 .chain()
-                .height_by_hash(&merkleblock.header.block_hash());
+                .height_by_hash(&rest_merkleblock_lookup_hash(&entry, &merkleblock));
 
             http_message(
                 StatusCode::OK,
-                hex::encode(encode::serialize(&merkleblock)),
+                rest_merkleblock_proof_hex(&entry, &merkleblock),
                 ttl_by_depth(height, query),
             )
         }
@@ -2705,25 +2728,28 @@ fn address_to_scripthash(addr: &str, network: Network) -> Result<FullHash, HttpE
     let addr = {
         use bitcoin::address::NetworkUnchecked;
         let unchecked: bitcoin::Address<NetworkUnchecked> = addr.parse()?;
-        let bnetwork = bitcoin::Network::from(network);
-        // Testnet, Regtest and Signet all share the same version bytes,
-        // so we need to allow require_network to succeed for all testnet-family networks
-        let testnet_family = [
-            bitcoin::Network::Testnet,
-            bitcoin::Network::Regtest,
-            bitcoin::Network::Signet,
-            bitcoin::Network::Testnet4,
-        ];
-        if testnet_family.contains(&bnetwork) {
-            // Try each testnet-family network
-            testnet_family
-                .iter()
-                .find_map(|&net| unchecked.clone().require_network(net).ok())
-                .ok_or_else(|| HttpError::from("Address on invalid network".to_string()))?
-        } else {
-            unchecked
-                .require_network(bnetwork)
-                .map_err(|_| HttpError::from("Address on invalid network".to_string()))?
+        // rust-bitcoin 0.32 has no Testnet5 variant. Testnet5 uses Testnet4
+        // version bytes (`tb`). Xbt uses Bitcoin mainnet version bytes (`bc`).
+        match network {
+            Network::Testnet
+            | Network::Regtest
+            | Network::Signet
+            | Network::Testnet4
+            | Network::Testnet5 => {
+                let testnet_family = [
+                    bitcoin::Network::Testnet,
+                    bitcoin::Network::Regtest,
+                    bitcoin::Network::Signet,
+                    bitcoin::Network::Testnet4,
+                ];
+                testnet_family
+                    .iter()
+                    .find_map(|&net| unchecked.clone().require_network(net).ok())
+                    .ok_or_else(|| HttpError::from("Address on invalid network".to_string()))?
+            }
+            Network::Bitcoin | Network::Xbt => unchecked
+                .require_network(bitcoin::Network::Bitcoin)
+                .map_err(|_| HttpError::from("Address on invalid network".to_string()))?,
         }
     };
     #[cfg(feature = "liquid")]
@@ -2848,6 +2874,8 @@ mod tests {
     use super::{TxidLocation, confirmed_after_txid, mining_rest_disabled_error};
     use crate::chain::Txid;
     use crate::rest::HttpError;
+    #[cfg(not(feature = "liquid"))]
+    use bitcoin::consensus::encode;
     use hyper::StatusCode;
     use nostr::prelude::*;
     use serde_json::Value;
@@ -3627,5 +3655,199 @@ mod tests {
                 hash, result, core_difficulty,
             );
         }
+    }
+
+    /// BIP173 P2WPKH vectors. testnet / signet / testnet4 / testnet5 share `tb`.
+    #[cfg(not(feature = "liquid"))]
+    const REST_TB_P2WPKH: &str = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+    #[cfg(not(feature = "liquid"))]
+    const REST_BC_P2WPKH: &str = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+
+    /// Named contract: REST address matching accepts `Network::Testnet5` the
+    /// same way testnet, signet, and testnet4 already do (`tb` / testnet-family).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_serves_testnet5_network() {
+        use super::address_to_scripthash;
+        use crate::chain::Network;
+
+        let expected = address_to_scripthash(REST_TB_P2WPKH, Network::Testnet)
+            .expect("REST already accepts a testnet tb address");
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Signet).expect("signet tb"),
+            expected
+        );
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Testnet4).expect("testnet4 tb"),
+            expected
+        );
+        assert_eq!(
+            address_to_scripthash(REST_TB_P2WPKH, Network::Testnet5)
+                .expect("REST must accept a testnet-family address on Network::Testnet5"),
+            expected
+        );
+
+        let err = address_to_scripthash(REST_BC_P2WPKH, Network::Testnet5).unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.1, "Address on invalid network");
+    }
+
+    /// Named contract: REST address matching accepts `Network::Xbt` the same
+    /// way bitcoin already does (`bc` / mainnet version bytes).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_serves_xbt_network() {
+        use super::address_to_scripthash;
+        use crate::chain::Network;
+
+        let expected = address_to_scripthash(REST_BC_P2WPKH, Network::Bitcoin)
+            .expect("REST already accepts a bitcoin bc address");
+        assert_eq!(
+            address_to_scripthash(REST_BC_P2WPKH, Network::Xbt)
+                .expect("REST must accept a mainnet address on Network::Xbt"),
+            expected
+        );
+
+        let err = address_to_scripthash(REST_TB_P2WPKH, Network::Xbt).unwrap_err();
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert_eq!(err.1, "Address on invalid network");
+    }
+
+    /// Knots `block_header_v2.json` profile 0 (synthetic 164-byte header).
+    #[cfg(not(feature = "liquid"))]
+    const REST_XBT_V2_HEADER_HEX: &str = "000000a01f1e1d1c1b1a191817161514131211100f0e0d0c0b0a0908070605040302010000112233445566778899aabbccddeeff00102030405060708090a0b0c0d0e0f0a8913577ffff001d0df0ad0b44332211efcdab89ffeeddccbbaa998877665544332211005802000003001c000000000000000000000000000000000040d10c008967452301efcdab8967452301efcdab8967452301efcdab8967452301efcdab";
+    #[cfg(not(feature = "liquid"))]
+    const REST_XBT_V2_BLAKE2B_HASH: &str =
+        "4b495dcf05d70a49785b799b22284fbcd9dd1209237c53c87e4674b15587d704";
+
+    #[cfg(not(feature = "liquid"))]
+    fn rest_xbt_v2_header_entry() -> crate::util::HeaderEntry {
+        use crate::chain::{BlockHash, BlockHeader, Network};
+        use crate::util::{HeaderList, decode_indexed_header, header_hash_with_extra};
+        use crate::xbt_header::{XBT_HEADER_LEN, decode_header, header_hash};
+        use bitcoin::hashes::Hash;
+
+        let bytes = hex::decode(REST_XBT_V2_HEADER_HEX).expect("xbt v2 fixture hex");
+        assert_eq!(bytes.len(), XBT_HEADER_LEN);
+        let xbt = decode_header(&bytes).expect("xbt_header::decode_header");
+        assert_eq!(header_hash(&xbt).to_string(), REST_XBT_V2_BLAKE2B_HASH);
+
+        let (header, extra) = decode_indexed_header(Network::Xbt, &bytes).expect("indexed header");
+        let extra = extra.expect("164-byte extra");
+        let hash = header_hash_with_extra(&header, Some(&extra));
+        assert_eq!(hash.to_string(), REST_XBT_V2_BLAKE2B_HASH);
+
+        let dummy_prev = BlockHeader {
+            version: bitcoin::block::Version::ONE,
+            prev_blockhash: BlockHash::from_byte_array([0u8; 32]),
+            merkle_root: bitcoin::TxMerkleNode::from_byte_array([0u8; 32]),
+            time: 0,
+            bits: bitcoin::CompactTarget::from_consensus(0x1d00ffff),
+            nonce: 0,
+        };
+        let mut map = HashMap::new();
+        map.insert(header.prev_blockhash, (dummy_prev, None));
+        map.insert(hash, (header, Some(extra)));
+        HeaderList::new_with_extra(map, hash)
+            .header_by_blockhash(&hash)
+            .expect("indexed XBT v2 tip")
+            .clone()
+    }
+
+    #[cfg(not(feature = "liquid"))]
+    fn rest_bitcoin_genesis_header_entry() -> crate::util::HeaderEntry {
+        use crate::util::HeaderList;
+        let genesis = bitcoin::blockdata::constants::genesis_block(bitcoin::Network::Bitcoin);
+        HeaderList::empty()
+            .order(vec![genesis.header])
+            .into_iter()
+            .next()
+            .expect("genesis header entry")
+    }
+
+    /// Named contract: REST block JSON `id` is the indexed BLAKE2b hash, not
+    /// SHA256d of the 80-byte prefix.
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_block_value_id_uses_header_entry_hash_for_xbt() {
+        use crate::util::{BlockHeaderMeta, BlockMeta};
+
+        let entry = rest_xbt_v2_header_entry();
+        let blake = entry.hash().to_string();
+        let sha256d = entry.header().block_hash().to_string();
+        assert_ne!(blake, sha256d);
+        assert_eq!(blake, REST_XBT_V2_BLAKE2B_HASH);
+
+        let value = super::BlockValue::new(BlockHeaderMeta {
+            header_entry: entry,
+            meta: BlockMeta {
+                tx_count: 1,
+                size: 164,
+                weight: 320,
+                pool: None,
+            },
+            mtp: 0,
+        });
+        assert_eq!(value.id, blake);
+        assert_ne!(value.id, sha256d);
+        assert_eq!(value.weight, 320);
+        assert_ne!(value.version & 0x8000_0000, 0);
+    }
+
+    /// Named contract: `GET /block/:hash/header` is 164 wire bytes (328 hex).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_block_header_endpoint_returns_164_wire_bytes_for_xbt() {
+        let entry = rest_xbt_v2_header_entry();
+        let hex = super::rest_block_header_hex(&entry);
+        assert_eq!(hex.len(), 328);
+        assert_eq!(hex, hex::encode(entry.wire_bytes()));
+        assert_eq!(entry.wire_bytes().len(), 164);
+        assert_ne!(hex, hex::encode(encode::serialize(entry.header())));
+    }
+
+    /// Named contract: Bitcoin headers stay 80 bytes (160 hex).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_block_header_endpoint_stays_80_bytes_for_bitcoin() {
+        let entry = rest_bitcoin_genesis_header_entry();
+        let hex = super::rest_block_header_hex(&entry);
+        assert_eq!(hex.len(), 160);
+        assert_eq!(entry.wire_bytes().len(), 80);
+        assert_eq!(hex, hex::encode(entry.wire_bytes()));
+        assert_eq!(hex, hex::encode(encode::serialize(entry.header())));
+    }
+
+    /// Named contract: merkleblock-proof height lookup and serialization use
+    /// the indexed HeaderEntry (BLAKE2b hash, 164-byte wire header).
+    #[cfg(not(feature = "liquid"))]
+    #[test]
+    fn rest_merkleblock_proof_uses_indexed_header_entry_for_xbt() {
+        use bitcoin::hashes::Hash;
+        use bitcoin::merkle_tree::MerkleBlock;
+
+        let entry = rest_xbt_v2_header_entry();
+        let txid = Txid::from_byte_array([1u8; 32]);
+        let merkleblock =
+            MerkleBlock::from_header_txids_with_predicate(entry.header(), &[txid], |t| *t == txid);
+        let sha256d = merkleblock.header.block_hash();
+        assert_ne!(sha256d, *entry.hash());
+
+        let lookup = super::rest_merkleblock_lookup_hash(&entry, &merkleblock);
+        assert_eq!(lookup, *entry.hash());
+        assert_ne!(lookup, sha256d);
+
+        let hex = super::rest_merkleblock_proof_hex(&entry, &merkleblock);
+        let wire = entry.wire_bytes();
+        assert_eq!(wire.len(), 164);
+        assert!(
+            hex.starts_with(&hex::encode(&wire)),
+            "merkleblock proof must start with the 164-byte indexed wire header"
+        );
+        let legacy = encode::serialize(&merkleblock);
+        assert_eq!(
+            legacy.len().saturating_sub(80) + 164,
+            hex::decode(&hex).unwrap().len()
+        );
     }
 }

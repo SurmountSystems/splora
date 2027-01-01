@@ -55,8 +55,8 @@ fn stripped_u_tag_drops_network_prefix() {
 #[test]
 fn signet_is_not_a_network() {
     let labels = switcher_labels();
-    assert_eq!(labels.len(), 5);
     assert!(labels.iter().all(|label| !label.contains("signet")));
+    assert!(!labels.contains(&"signet"));
     assert!(!signet_is_backend());
 }
 

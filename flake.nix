@@ -10,42 +10,41 @@
     self.submodules = true;
 
     # Pin input URLs to full revs (surmount-server determinate-nix style).
-    # nixos-unstable cdaea047fcab9e534ffff5011e32872ec500665d, read 2026-12-26
-    # (commit date 2026-12-24). Subject: mtr: fix build on darwin and
-    # modernize (#606959). Do not float nixos-unstable.
-    nixpkgs.url = "github:NixOS/nixpkgs/cdaea047fcab9e534ffff5011e32872ec500665d";
+    # nixos-unstable 0a961f2ba865a8881a7689536f72d7a37a9b0c9b, read 2026-12-31
+    # (commit date 2026-12-29). Subject: python3Packages.xknxproject: 3.12.0
+    # -> 3.12.1 (#609152). Do not float nixos-unstable.
+    nixpkgs.url = "github:NixOS/nixpkgs/0a961f2ba865a8881a7689536f72d7a37a9b0c9b";
 
-    # rust-overlay d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3, read 2026-12-26
-    # (commit date 2026-12-24). Subject: manifest: update.
+    # rust-overlay a1f0647af3cee99ebb5588c72b326ec46437bd9f, read 2026-12-31
+    # (commit date 2026-12-31). Subject: manifest: update.
     # Confirmed manifests/stable/1.101.0.nix exists on this rev
     # (`v="1.101.0"`). Do not float master.
     rust-overlay = {
-      url = "github:oxalica/rust-overlay/d4c16057e15ae2f8bb7111d065bdbb6cd50dfae3";
+      url = "github:oxalica/rust-overlay/a1f0647af3cee99ebb5588c72b326ec46437bd9f";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    # Crane d34be037e76a38deabf3b0e5605781e667f806f0, read 2026-12-26
-    # (commit date 2026-12-18). Subject: Update internal flake.lock
-    # (#1109). Do not float master.
-    crane.url = "github:ipetkov/crane/d34be037e76a38deabf3b0e5605781e667f806f0";
+    # Crane 4686550ff7a79ed02bde8837276354f25a9a88fd, read 2026-12-31
+    # (commit date 2026-12-30). Subject: Update CHANGELOG. Do not float
+    # master.
+    crane.url = "github:ipetkov/crane/4686550ff7a79ed02bde8837276354f25a9a88fd";
 
     # Blockstream Liquid asset registry data only.
-    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-26
+    # 9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24, read 2026-12-31
     # (commit date 2026-12-06). Subject: add asset 6194b7f0...
-    # HEAD still this rev on 2026-12-26.
+    # HEAD still this rev on 2026-12-31.
     asset-registry = {
       url = "github:Blockstream/asset_registry_db/9a6dbd614b74f56b43e47e3bc64e8c6aa320ca24";
       flake = false;
     };
 
-    # mempool/mempool 9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c,
-    # read 2026-12-26 (commit date 2026-12-26). Same gitlink as
-    # ref/mempool. Subject: Merge pull request #7083 from
-    # mempool/mononaut/stale-block-parent-lookups. frontend/shared
+    # mempool/mempool 11cc76f9385e5968151829a5f43fc1a9f6e5a1f8,
+    # read 2026-12-31 (commit date 2026-12-29). Subject: Merge pull request
+    # #7108 from mempool/orangesurf/static-research. frontend/shared
     # style_catalog and style_scan read frontend/src scss. flake
     # `self` gitlink is empty.
     mempool = {
-      url = "github:mempool/mempool/9b6d4375c1a9cdb0212f2ff517dfed21f2e8f03c";
+      url = "github:mempool/mempool/11cc76f9385e5968151829a5f43fc1a9f6e5a1f8";
       flake = false;
     };
   };
@@ -115,6 +114,9 @@
           # tests/security_policy.rs path-exists it at the repo root, so
           # keep that basename. Keep .config/nextest.toml (basename
           # nextest.toml) so cargo-nextest retries stay in crane src.
+          # Keep repo-root ./start so src/mwck.rs include_str of that
+          # launcher stays in crane src. filterCargoSources drops it.
+          # Nested files named start stay out.
           # Keep frontend json/txt/hex fixtures used by include_str.
           # Keep repo-root tests/fixtures/*.json so Core 32.2 RPC tests can
           # include_str those files. filterCargoSources drops .json.
@@ -135,6 +137,7 @@
                   || base == "justfile"
                   || base == "SECURITY.md"
                   || base == "nextest.toml"
+                  || p == toString ./start
                   || (parent == ".config" && base == "nextest.toml")
                   || (parent == "nix" && base == "module.nix")
                   || (parent == "nix" && base == "bitcoind.nix");
@@ -206,6 +209,16 @@
             // {
               CARGO_PROFILE = "dev";
               cargoExtraArgs = "${commonArgs.cargoExtraArgs} --all-features";
+            }
+          );
+
+          # Default-features Bitcoin crate only. Do not pass --all-features
+          # or liquid: those compile out testnet5/XBT indexer tests.
+          cargoArtifactsDevBitcoinOnly = craneLib.buildDepsOnly (
+            commonArgs
+            // {
+              CARGO_PROFILE = "dev";
+              cargoExtraArgs = commonArgs.cargoExtraArgs;
             }
           );
 
@@ -339,12 +352,79 @@
             }
           );
 
+          # Bitcoin-only nextest (default features, Bitcoin crate). No
+          # --all-features and no liquid. Named check sploraNextestBitcoinOnly.
+          sploraNextestBitcoinOnly = craneLib.cargoNextest (
+            commonArgs
+            // {
+              pname = "splora-nextest-bitcoin-only";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDevBitcoinOnly;
+              cargoExtraArgs = commonArgs.cargoExtraArgs;
+              partitions = 1;
+              partitionType = "count";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
           clippy = craneLib.cargoClippy (
             commonArgs
             // {
               CARGO_PROFILE = "dev";
               cargoArtifacts = cargoArtifactsDev;
               cargoExtraArgs = "${commonArgs.cargoExtraArgs} --all-features";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          # GitHub Actions clippy matrix (.github/workflows/ci.yml).
+          # Four feature combinations, each --all-targets -- -D warnings.
+          # Keep the --all-features clippy check above. rustc 1.101.0
+          # via craneLib / rustToolchain.
+          clippyDefaultAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyDefaultAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDevBitcoinOnly;
+              cargoExtraArgs = commonArgs.cargoExtraArgs;
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyElectrumDiscoveryAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyElectrumDiscoveryAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F electrum-discovery";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyLiquidAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyLiquidAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F liquid";
+              cargoClippyExtraArgs = "--all-targets -- -D warnings";
+              doInstallCargoArtifacts = false;
+            }
+          );
+
+          clippyElectrumDiscoveryLiquidAllTargets = craneLib.cargoClippy (
+            commonArgs
+            // {
+              pname = "clippyElectrumDiscoveryLiquidAllTargets";
+              CARGO_PROFILE = "dev";
+              cargoArtifacts = cargoArtifactsDev;
+              cargoExtraArgs = "${commonArgs.cargoExtraArgs} -F electrum-discovery,liquid";
               cargoClippyExtraArgs = "--all-targets -- -D warnings";
               doInstallCargoArtifacts = false;
             }
@@ -470,12 +550,16 @@
           # would guess the pname and look for /bin/splora-liquid.
           applianceBitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
           applianceElementsd = pkgs.callPackage ./nix/elementsd.nix { };
+          applianceKnots = pkgs.callPackage ./nix/bitcoind-knots.nix { };
+          applianceDatum = pkgs.callPackage ./nix/datum.nix { };
           getExeMainProgram =
             assert lib.getExe built.splora == "${built.splora}/bin/splora";
             assert lib.getExe built.splora-liquid == "${built.splora-liquid}/bin/splora";
             assert lib.getExe built.splora-http == "${built.splora-http}/bin/splora-http";
             assert lib.getExe applianceBitcoind == "${applianceBitcoind}/bin/bitcoind";
             assert lib.getExe applianceElementsd == "${applianceElementsd}/bin/elementsd";
+            assert lib.getExe applianceKnots == "${applianceKnots}/bin/bitcoind";
+            assert lib.getExe applianceDatum == "${applianceDatum}/bin/datum_gateway";
             pkgs.runCommand "splora-getexe-main-program" { } "echo ok > $out";
 
           # Crane toolchain is rust-overlay stable 1.101.0. rustc-wrapper
@@ -508,7 +592,12 @@
             splora-liquid
             splora-http
             nextest
+            sploraNextestBitcoinOnly
             clippy
+            clippyDefaultAllTargets
+            clippyElectrumDiscoveryAllTargets
+            clippyLiquidAllTargets
+            clippyElectrumDiscoveryLiquidAllTargets
             fmt
             frontendShared
             frontendWeb
@@ -534,6 +623,10 @@
             ;
           bitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
           elementsd = pkgs.callPackage ./nix/elementsd.nix { };
+          bitcoind-knots = pkgs.callPackage ./nix/bitcoind-knots.nix { };
+          knots = bitcoind-knots;
+          datum = pkgs.callPackage ./nix/datum.nix { };
+          datum_gateway = datum;
         in
         {
           inherit
@@ -544,6 +637,10 @@
             getExeMainProgram
             bitcoind
             elementsd
+            bitcoind-knots
+            knots
+            datum
+            datum_gateway
             ;
           default = splora;
         }
@@ -562,11 +659,17 @@
         }
       );
 
+      # callPackage so a consuming host's stdenv.hostPlatform.gcc.arch
+      # applies. Do not assign bitcoind or knots from self.packages.
       overlays.default = final: _prev: {
         splora = self.packages.${final.system}.splora;
         splora-liquid = self.packages.${final.system}.splora-liquid;
         splora-http = self.packages.${final.system}.splora-http;
-        bitcoind = self.packages.${final.system}.bitcoind;
+        bitcoind = final.callPackage ./nix/bitcoind.nix { };
+        bitcoind-knots = final.callPackage ./nix/bitcoind-knots.nix { };
+        knots = final.bitcoind-knots;
+        datum = final.callPackage ./nix/datum.nix { };
+        datum_gateway = final.datum;
         elementsd = self.packages.${final.system}.elementsd;
       };
 
@@ -577,15 +680,58 @@
           built = mkPkgs pkgs;
           firstWord =
             s: lib.head (lib.filter (x: x != "") (lib.splitString " " s));
+          asText =
+            v:
+            if v == null then
+              ""
+            else if builtins.isList v then
+              lib.concatMapStringsSep " " asText v
+            else
+              toString v;
+          flagsOf =
+            drv:
+            let
+              envSet = drv.env or { };
+              c = toString (drv.NIX_CFLAGS_COMPILE or envSet.NIX_CFLAGS_COMPILE or "");
+              cxx = toString (drv.NIX_CXXFLAGS_COMPILE or envSet.NIX_CXXFLAGS_COMPILE or "");
+            in
+            {
+              inherit c cxx;
+            };
+          wantedByOf = svc: lib.toList (svc.wantedBy or [ ]);
+          isDatumUnit = n: lib.hasInfix "datum" (lib.toLower n);
+          fiveDefaultInstances = {
+            mainnet.network = "mainnet";
+            testnet3.network = "testnet3";
+            testnet4.network = "testnet4";
+            mutinynet.network = "mutinynet";
+            liquid.network = "liquid";
+          };
+          failedAssertions =
+            eval: lib.filter (a: !(a.assertion or true)) (eval.config.assertions or [ ]);
+          hasFailedInfix =
+            eval: needle: lib.any (a: lib.hasInfix needle (a.message or "")) (failedAssertions eval);
           # Dummy packages: this check is argv/unit eval, not a crane rebuild
-          # and not a Bitcoin Core compile.
+          # and not a Bitcoin Core compile. evalPkgs adds Knots/DATUM so
+          # module defaults can name pkgs.bitcoind-knots without compiling.
+          # Dummy hello bitcoindPackage / elementsdPackage still win on
+          # the five default units.
+          evalPkgs = pkgs.extend (
+            final: _prev: {
+              bitcoind = final.callPackage ./nix/bitcoind.nix { };
+              bitcoind-knots = final.callPackage ./nix/bitcoind-knots.nix { };
+              knots = final.bitcoind-knots;
+              datum = final.callPackage ./nix/datum.nix { };
+              datum_gateway = final.datum;
+            }
+          );
           mkSploraEval =
             extraSplora:
             import (pkgs.path + "/nixos/lib/eval-config.nix") {
               system = pkgs.stdenv.hostPlatform.system;
               modules = [
                 {
-                  nixpkgs.pkgs = pkgs;
+                  nixpkgs.pkgs = evalPkgs;
                   nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
                 }
                 (import ./nix/module.nix)
@@ -599,13 +745,7 @@
                     liquidPackage = pkgs.hello;
                     bitcoindPackage = pkgs.hello;
                     elementsdPackage = pkgs.hello;
-                    instances = {
-                      mainnet.network = "mainnet";
-                      testnet3.network = "testnet3";
-                      testnet4.network = "testnet4";
-                      mutinynet.network = "mutinynet";
-                      liquid.network = "liquid";
-                    };
+                    instances = fiveDefaultInstances;
                   }
                   // extraSplora;
                 }
@@ -710,6 +850,16 @@
             && !(lib.hasInfix "-signetblocktime" (exec "bitcoind-testnet3"))
             && !(lib.hasInfix "-signetblocktime" (exec "bitcoind-testnet4"))
             && !(lib.hasInfix "-signetblocktime" (exec "elementsd-liquid"));
+          listenonionAll = lib.all (s: lib.hasInfix "-listenonion=0" s) (
+            bitcoindStarts ++ [ (exec "elementsd-liquid") ]
+          );
+          # Explicit P2P -bind without =onion so Core/Knots do not open
+          # 127.0.0.1:(p2p+1). -listenonion=0 does not skip that socket.
+          bindP2pAll = lib.all (
+            s: lib.hasInfix "-bind=127.0.0.1:" s && !(lib.hasInfix "=onion" s)
+          ) (bitcoindStarts ++ [ (exec "elementsd-liquid") ]);
+          bindP2pMainnet = lib.hasInfix "-bind=127.0.0.1:8333" (exec "bitcoind-mainnet");
+          cookieGroupBitcoind = lib.all (s: lib.hasInfix "-rpccookieperms=group" s) bitcoindStarts;
           nixosTenUnits =
             assert tenUnitsPresent;
             assert sameBitcoind;
@@ -718,6 +868,10 @@
             assert noUserPassword;
             assert indexerAfterDaemon;
             assert mutinynetStockCoreArgv;
+            assert listenonionAll;
+            assert bindP2pAll;
+            assert bindP2pMainnet;
+            assert cookieGroupBitcoind;
             pkgs.runCommand "splora-nixos-ten-units" { } "echo ok > $out";
           # Default socket plus queueListen must fail the module assertion,
           # not wait for clap to refuse both flags at start.
@@ -765,15 +919,670 @@
             assert !(lib.hasInfix "USER:PASSWORD" remoteModuleText);
             assert !(evalRemoteJsonrpc.config.systemd.services ? bitcoind-mainnet);
             pkgs.runCommand "splora-nixos-remote-jsonrpc-import" { } "echo ok > $out";
+
+          evalModuleDefaults = import (pkgs.path + "/nixos/lib/eval-config.nix") {
+            system = pkgs.stdenv.hostPlatform.system;
+            modules = [
+              {
+                nixpkgs.pkgs = evalPkgs;
+                nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
+              }
+              (import ./nix/module.nix)
+              {
+                boot.isContainer = true;
+                system.stateVersion = "25.05";
+                services.splora = {
+                  enable = true;
+                  package = pkgs.hello;
+                  httpPackage = pkgs.hello;
+                  liquidPackage = pkgs.hello;
+                  bitcoindPackage = pkgs.hello;
+                  elementsdPackage = pkgs.hello;
+                };
+              }
+            ];
+          };
+
+          bitcoindCpuFlags =
+            let
+              pkgsX86 =
+                if pkgs.stdenv.hostPlatform.isx86_64 then
+                  pkgs
+                else
+                  import nixpkgs { system = "x86_64-linux"; };
+              pkgsAarch =
+                if pkgs.stdenv.hostPlatform.isAarch64 then
+                  pkgs
+                else
+                  import nixpkgs { system = "aarch64-linux"; };
+              defaultFlags = flagsOf (pkgsX86.callPackage ./nix/bitcoind.nix { });
+              knotsDefaultFlags = flagsOf (pkgsX86.callPackage ./nix/bitcoind-knots.nix { });
+              stdenvV4 =
+                pkgsX86.stdenv
+                // {
+                  hostPlatform = pkgsX86.lib.recursiveUpdate pkgsX86.stdenv.hostPlatform {
+                    gcc.arch = "x86-64-v4";
+                  };
+                };
+              v4Flags = flagsOf (pkgsX86.callPackage ./nix/bitcoind.nix { stdenv = stdenvV4; });
+              aarchFlags = flagsOf (pkgsAarch.callPackage ./nix/bitcoind.nix { });
+              pkgsOverlayV4 = import nixpkgs {
+                localSystem = {
+                  system = "x86_64-linux";
+                  gcc.arch = "x86-64-v4";
+                };
+                overlays = [ self.overlays.default ];
+              };
+              overlayV4Flags = flagsOf pkgsOverlayV4.bitcoind;
+              overlayV4KnotsFlags = flagsOf pkgsOverlayV4.bitcoind-knots;
+            in
+            assert lib.hasInfix "-march=x86-64-v3" defaultFlags.c;
+            assert lib.hasInfix "-march=x86-64-v3" defaultFlags.cxx;
+            assert lib.hasInfix "-march=x86-64-v3" knotsDefaultFlags.c;
+            assert !(lib.hasInfix "-march=native" defaultFlags.c);
+            assert lib.hasInfix "-march=x86-64-v4" v4Flags.c;
+            assert lib.hasInfix "-march=x86-64-v4" v4Flags.cxx;
+            assert !(lib.hasInfix "-march=x86-64-v3" v4Flags.c);
+            assert lib.hasInfix "-march=x86-64-v4" overlayV4Flags.c;
+            assert lib.hasInfix "-march=x86-64-v4" overlayV4KnotsFlags.c;
+            assert !(lib.hasInfix "x86-64" aarchFlags.c);
+            assert !(lib.hasInfix "x86-64" aarchFlags.cxx);
+            pkgs.runCommand "splora-bitcoind-cpu-flags" { } "echo ok > $out";
+
+          nixosHddBlockStorage =
+            let
+              hdd = import ./nix/hdd-blocks.nix { inherit lib; };
+              hddRoot = hdd.defaultHddRoot;
+              evalHdd = mkSploraEval { popularScripts.enable = true; };
+              evalHddNull = mkSploraEval { hddBlocksDir = null; };
+              evalHddNoMp = mkSploraEval { hddRequireMountpoint = false; };
+              execHdd = name: evalHdd.config.systemd.services.${name}.serviceConfig.ExecStart;
+              execNull = name: evalHddNull.config.systemd.services.${name}.serviceConfig.ExecStart;
+              tmpRules = evalHdd.config.systemd.tmpfiles.rules;
+              requiresMounts =
+                name:
+                let
+                  svc = evalHdd.config.systemd.services.${name};
+                in
+                map toString (
+                  lib.toList (svc.requiresMountsFor or [ ])
+                  ++ lib.toList (svc.unitConfig.RequiresMountsFor or [ ])
+                );
+              daemonPre =
+                name:
+                let
+                  svc = evalHdd.config.systemd.services.${name};
+                in
+                asText (svc.preStart or "") + asText (svc.serviceConfig.ExecStartPre or "");
+              nets = [
+                {
+                  net = "mainnet";
+                  daemon = "bitcoind-mainnet";
+                  indexer = "splora-mainnet";
+                  datadir = "/var/lib/bitcoind/mainnet";
+                  owner = "bitcoind";
+                }
+                {
+                  net = "testnet3";
+                  daemon = "bitcoind-testnet3";
+                  indexer = "splora-testnet3";
+                  datadir = "/var/lib/bitcoind/testnet3";
+                  owner = "bitcoind";
+                }
+                {
+                  net = "testnet4";
+                  daemon = "bitcoind-testnet4";
+                  indexer = "splora-testnet4";
+                  datadir = "/var/lib/bitcoind/testnet4";
+                  owner = "bitcoind";
+                }
+                {
+                  net = "mutinynet";
+                  daemon = "bitcoind-mutinynet";
+                  indexer = "splora-mutinynet";
+                  datadir = "/var/lib/bitcoind/mutinynet";
+                  owner = "bitcoind";
+                }
+                {
+                  net = "liquid";
+                  daemon = "elementsd-liquid";
+                  indexer = "splora-liquid";
+                  datadir = "/var/lib/elementsd/liquid";
+                  owner = "elementsd";
+                }
+              ];
+              netOk =
+                n:
+                let
+                  blocksdir = hdd.daemonBlocksdir hddRoot n.net;
+                  blocksDir = hdd.indexerBlocksDir hddRoot n.net;
+                  dStart = execHdd n.daemon;
+                  iStart = execHdd n.indexer;
+                  rwText = asText (
+                    evalHdd.config.systemd.services.${n.daemon}.serviceConfig.ReadWritePaths or ""
+                  );
+                  roText = asText (
+                    evalHdd.config.systemd.services.${n.indexer}.serviceConfig.ReadOnlyPaths or ""
+                  );
+                  pre = daemonPre n.daemon;
+                in
+                lib.hasInfix "-datadir=${n.datadir}" dStart
+                && lib.hasInfix "-rpccookiefile=${n.datadir}/.cookie" dStart
+                && lib.hasInfix "-blocksdir=${blocksdir}" dStart
+                && lib.hasInfix "--blocks-dir" iStart
+                && lib.hasInfix blocksDir iStart
+                && lib.hasInfix "--db-dir" iStart
+                && lib.hasInfix "/var/lib/splora" iStart
+                && lib.hasInfix blocksdir rwText
+                && lib.hasInfix blocksDir roText
+                && lib.any (p: lib.hasInfix "/mnt/hdd" p) (requiresMounts n.daemon)
+                && lib.any (p: lib.hasInfix "/mnt/hdd" p) (requiresMounts n.indexer)
+                && pre != ""
+                && lib.hasInfix "hdd-blocks-guard" pre
+                && (
+                  lib.hasPrefix "+" pre
+                  || lib.hasPrefix "/nix/store" (lib.removePrefix "+" pre)
+                )
+                && (
+                  let
+                    rpes =
+                      evalHdd.config.systemd.services.${n.daemon}.serviceConfig.RestartPreventExitStatus
+                        or [ ];
+                  in
+                  lib.elem 2 (lib.toList rpes)
+                  || lib.elem "2" (map toString (lib.toList rpes))
+                  || lib.hasInfix "2" (asText rpes)
+                );
+              popularRoText = asText (
+                evalHdd.config.systemd.services.splora-popular-scripts.serviceConfig.ReadOnlyPaths or ""
+              );
+              mainBlocksDir = hdd.indexerBlocksDir hddRoot "mainnet";
+              nullMain = execNull "bitcoind-mainnet";
+              remoteHddStart = remoteStart;
+              preNoMp =
+                let
+                  svc = evalHddNoMp.config.systemd.services.bitcoind-mainnet;
+                in
+                asText (svc.preStart or "") + asText (svc.serviceConfig.ExecStartPre or "");
+            in
+            assert hdd.defaultHddRoot == "/mnt/hdd";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "mainnet" == "/mnt/hdd/bitcoind/mainnet";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "testnet3" == "/mnt/hdd/bitcoind/testnet3";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "testnet4" == "/mnt/hdd/bitcoind/testnet4";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "mutinynet" == "/mnt/hdd/bitcoind/mutinynet";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "liquid" == "/mnt/hdd/elementsd/liquid";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "testnet5" == "/mnt/hdd/bitcoind/testnet5";
+            assert hdd.daemonBlocksdir "/mnt/hdd" "xbt" == "/mnt/hdd/bitcoind/xbt";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "mainnet" == "/mnt/hdd/bitcoind/mainnet/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "testnet3" == "/mnt/hdd/bitcoind/testnet3/testnet3/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "testnet4" == "/mnt/hdd/bitcoind/testnet4/testnet4/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "mutinynet" == "/mnt/hdd/bitcoind/mutinynet/signet/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "liquid" == "/mnt/hdd/elementsd/liquid/liquidv1/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "testnet5" == "/mnt/hdd/bitcoind/testnet5/testnet5/blocks";
+            assert hdd.indexerBlocksDir "/mnt/hdd" "xbt" == "/mnt/hdd/bitcoind/xbt/blocks";
+            assert hdd.nestedBlocksSubdir "mainnet" == "blocks";
+            assert hdd.nestedBlocksSubdir "testnet3" == "testnet3/blocks";
+            assert hdd.nestedBlocksSubdir "mutinynet" == "signet/blocks";
+            assert hdd.nestedBlocksSubdir "liquid" == "liquidv1/blocks";
+            assert hdd.nestedBlocksSubdir "xbt" == "blocks";
+            assert hdd.tmpfilesRules "/mnt/hdd" [ "mainnet" "liquid" ] == [ ];
+            assert !(lib.any (r: lib.hasPrefix "d /mnt/hdd" r) (
+              hdd.tmpfilesRules "/mnt/hdd" [ "mainnet" "liquid" ]
+            ));
+            assert hdd.pathsOverlapDb "/mnt/hdd/bitcoind/mainnet/blocks" "/var/lib/splora/mainnet/db" == false;
+            assert hdd.pathsOverlapDb "/mnt/hdd" "/mnt/hdd2" == false;
+            assert hdd.pathsOverlapDb "/var/lib/splora/mainnet/db" "/var/lib/splora/mainnet/db" == true;
+            assert evalHdd.config.services.splora.hddBlocksDir == "/mnt/hdd";
+            assert !(lib.hasPrefix "/nix/store" (toString evalHdd.config.services.splora.hddBlocksDir));
+            assert lib.all netOk nets;
+            assert evalHdd.config.services.splora.hddRequireMountpoint == true;
+            assert evalHddNoMp.config.services.splora.hddRequireMountpoint == false;
+            assert !(lib.any (r: lib.hasPrefix "d /mnt/hdd" r) tmpRules);
+            assert lib.hasInfix "mountpoint -q" moduleText;
+            assert lib.hasInfix "RestartPreventExitStatus = [ 2 ]" moduleText;
+            assert preNoMp != asText (
+              evalHdd.config.systemd.services.bitcoind-mainnet.serviceConfig.ExecStartPre or ""
+            );
+            assert lib.hasInfix mainBlocksDir popularRoText;
+            assert lib.any (p: lib.hasInfix "/mnt/hdd" p) (requiresMounts "splora-popular-scripts");
+            assert lib.hasInfix "-blocksdir=/var/lib/bitcoind/mainnet" nullMain;
+            assert !(lib.hasInfix "-blocksdir=/mnt/hdd" nullMain);
+            assert lib.hasInfix "-datadir=/var/lib/bitcoind/mainnet" nullMain;
+            assert !(evalRemoteJsonrpc.config.systemd.services ? bitcoind-mainnet);
+            assert !(lib.hasInfix "--daemon-dir" remoteHddStart);
+            assert !(lib.hasInfix "--blocks-dir" remoteHddStart);
+            assert lib.hasInfix "/run/bitcoind/.cookie" remoteHddStart;
+            pkgs.runCommand "splora-nixos-hdd-block-storage" { } "echo ok > $out";
+
+          nixosTestnet5OptIn =
+            let
+              t5 = (import ./nix/instance-testnet5.nix).testnet5InstanceDefaults;
+              defaultNames = lib.sort builtins.lessThan (
+                lib.attrNames evalModuleDefaults.config.services.splora.instances
+              );
+              evalT5 = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  testnet5 = {
+                    enable = true;
+                    network = "testnet5";
+                  };
+                };
+              };
+              t5Inst = evalT5.config.services.splora.instances.testnet5;
+              t5Indexer = evalT5.config.systemd.services.splora-testnet5.serviceConfig.ExecStart;
+              mainDaemon = evalT5.config.systemd.services.bitcoind-mainnet.serviceConfig.ExecStart;
+              evalT5Local = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  testnet5 = {
+                    enable = true;
+                    network = "testnet5";
+                    startLocalDaemon = true;
+                    bitcoindPackage = pkgs.hello;
+                  };
+                };
+              };
+              t5Daemon = evalT5Local.config.systemd.services.bitcoind-testnet5.serviceConfig.ExecStart;
+              evalT5Silent = builtins.tryEval (
+                (mkSploraEval {
+                  instances = fiveDefaultInstances // {
+                    testnet5 = {
+                      enable = true;
+                      network = "testnet5";
+                      startLocalDaemon = true;
+                    };
+                  };
+                }).config.systemd.services.bitcoind-testnet5.serviceConfig.ExecStart
+              );
+            in
+            assert t5.enable == false;
+            assert t5.network == "testnet5";
+            assert t5.startLocalDaemon == false;
+            assert t5.p2pPort == 18353;
+            assert t5.rpcPort == 18352;
+            assert t5.httpPort == 3005;
+            assert t5.electrumPort == 40005;
+            assert t5.monitoringPort == 55224;
+            assert t5.datadirSubdir == "testnet5";
+            assert t5.chainArgv == [ "-chain=testnet5" ];
+            assert !(lib.elem "-testnet5" t5.chainArgv);
+            assert defaultNames == [
+              "liquid"
+              "mainnet"
+              "mutinynet"
+              "testnet3"
+              "testnet4"
+            ];
+            assert !(evalModuleDefaults.config.services.splora.instances ? testnet5);
+            assert !(evalModuleDefaults.config.systemd.services ? splora-testnet5);
+            assert !(evalModuleDefaults.config.systemd.services ? bitcoind-testnet5);
+            assert !(eval.config.systemd.services ? splora-testnet5);
+            assert !(eval.config.systemd.services ? bitcoind-testnet5);
+            assert t5Inst.startLocalDaemon == false;
+            assert evalT5.config.systemd.services ? splora-testnet5;
+            assert !(evalT5.config.systemd.services ? bitcoind-testnet5);
+            assert lib.hasInfix "127.0.0.1:18352" t5Indexer;
+            assert lib.hasInfix "testnet5.http.sock" t5Indexer;
+            assert !(lib.hasInfix "-testnet5" mainDaemon);
+            assert !(lib.hasInfix "-chain=testnet5" mainDaemon);
+            assert lib.hasInfix "-rpcport=18352" t5Daemon;
+            assert lib.hasInfix "-port=18353" t5Daemon;
+            assert lib.hasInfix "-chain=testnet5" t5Daemon;
+            assert !(lib.hasInfix "-testnet5" t5Daemon);
+            assert lib.hasInfix "-listenonion=0" t5Daemon;
+            assert lib.hasInfix "-bind=127.0.0.1:18353" t5Daemon;
+            assert !(lib.hasInfix "=onion" t5Daemon);
+            assert lib.hasInfix "-datadir=/var/lib/bitcoind/testnet5" t5Daemon;
+            assert !evalT5Silent.success;
+            pkgs.runCommand "splora-nixos-testnet5-opt-in" { } "echo ok > $out";
+
+          nixosXbtOptIn =
+            let
+              xbtNix = import ./nix/instance-xbt.nix;
+              xbt = xbtNix.xbtInstanceDefaults;
+              datumDefaults = xbtNix.datumServiceDefaults;
+              xbtText = builtins.readFile ./nix/instance-xbt.nix;
+              defaultNames = lib.sort builtins.lessThan (
+                lib.attrNames evalModuleDefaults.config.services.splora.instances
+              );
+              evalXbt = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  xbt = {
+                    enable = true;
+                    network = "xbt";
+                  };
+                };
+              };
+              evalXbtPoolOnly = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  xbt = {
+                    enable = true;
+                    network = "xbt";
+                  };
+                };
+                mining.pool_address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+              };
+              xbtDaemon = evalXbt.config.systemd.services.bitcoind-xbt.serviceConfig.ExecStart;
+              xbtIndexer = evalXbt.config.systemd.services.splora-xbt.serviceConfig.ExecStart;
+              xbtWord = firstWord xbtDaemon;
+              datumOff = lib.filterAttrs (
+                n: s: isDatumUnit n && wantedByOf s != [ ]
+              ) evalXbt.config.systemd.services;
+              datumPoolOnly = lib.filterAttrs (
+                n: s: isDatumUnit n && wantedByOf s != [ ]
+              ) evalXbtPoolOnly.config.systemd.services;
+            in
+            assert xbt.enable == false;
+            assert xbt.network == "xbt";
+            assert xbt.p2pPort == 28333;
+            assert xbt.rpcPort == 28332;
+            assert xbt.httpPort == 3006;
+            assert xbt.electrumPort == 50006;
+            assert xbt.monitoringPort == 6224;
+            assert xbt.datadirSubdir == "xbt";
+            assert xbt.bitcoindPackage == "bitcoind-knots";
+            assert xbt.chainArgv == [ ];
+            assert datumDefaults.enable == false;
+            assert datumDefaults.mining.pool_address == null;
+            assert !(lib.hasInfix "USER:PASSWORD" xbtText);
+            assert !(lib.hasInfix "rpcpassword" (lib.toLower xbtText));
+            assert defaultNames == [
+              "liquid"
+              "mainnet"
+              "mutinynet"
+              "testnet3"
+              "testnet4"
+            ];
+            assert !(evalModuleDefaults.config.services.splora.instances ? xbt);
+            assert !(evalModuleDefaults.config.systemd.services ? splora-xbt);
+            assert !(evalModuleDefaults.config.systemd.services ? bitcoind-xbt);
+            assert !(eval.config.systemd.services ? splora-xbt);
+            assert !(eval.config.systemd.services ? bitcoind-xbt);
+            assert lib.hasInfix "-rpcport=28332" xbtDaemon;
+            assert lib.hasInfix "-port=28333" xbtDaemon;
+            assert lib.hasInfix "-listenonion=0" xbtDaemon;
+            assert lib.hasInfix "-bind=127.0.0.1:28333" xbtDaemon;
+            assert !(lib.hasInfix "=onion" xbtDaemon);
+            assert lib.hasInfix "-datadir=/var/lib/bitcoind/xbt" xbtDaemon;
+            assert !(lib.hasInfix "-testnet5" xbtDaemon);
+            assert !(lib.hasInfix "-chain=testnet5" xbtDaemon);
+            assert lib.hasInfix "bitcoind-knots" xbtWord;
+            assert lib.hasInfix "knots20260508" xbtWord;
+            assert lib.hasInfix "127.0.0.1:28332" xbtIndexer;
+            assert lib.hasInfix "xbt.http.sock" xbtIndexer;
+            assert datumOff == { };
+            assert datumPoolOnly == { };
+            pkgs.runCommand "splora-nixos-xbt-opt-in" { } "echo ok > $out";
+
+          nixosDatumUserAndCookie =
+            let
+              evalDatum = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  xbt = {
+                    enable = true;
+                    network = "xbt";
+                  };
+                };
+                datum.enable = true;
+                mining.pool_address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
+              };
+              datumUnit = evalDatum.config.systemd.services.datum-gateway or { };
+              datumSvc = datumUnit.serviceConfig or { };
+              datumStart = asText (datumSvc.ExecStart or "");
+              bindRoText = lib.concatMapStringsSep " " toString (
+                lib.flatten [ (lib.toList (datumSvc.BindReadOnlyPaths or [ ])) ]
+              );
+              xbtDaemon = evalDatum.config.systemd.services.bitcoind-xbt.serviceConfig.ExecStart;
+              datumUser = evalDatum.config.users.users.datum or { };
+            in
+            assert evalDatum.config.services.splora.datum.enable == true;
+            assert evalDatum.config.systemd.services ? datum-gateway;
+            assert (datumSvc.User or "") == "datum";
+            assert (datumSvc.Group or "") == "datum";
+            assert asText (datumSvc.StateDirectory or "") == "datum";
+            assert lib.hasInfix "bitcoind" (asText (datumSvc.SupplementaryGroups or ""));
+            assert lib.elem "multi-user.target" (wantedByOf datumUnit);
+            assert datumUser.isSystemUser or false;
+            assert (datumUser.group or "") == "datum";
+            assert lib.hasInfix "bitcoind" (asText (datumUser.extraGroups or ""));
+            assert lib.hasInfix "datum_gateway" datumStart;
+            assert !(lib.hasInfix "USER:PASSWORD" datumStart);
+            assert !(lib.hasInfix "rpcpassword" (lib.toLower datumStart));
+            assert lib.hasInfix "/var/lib/bitcoind/xbt/.cookie" bindRoText;
+            assert !(lib.hasInfix "/var/lib/datum" bindRoText);
+            assert !(lib.hasInfix "/var/lib/splora" bindRoText);
+            assert lib.hasInfix "-rpccookieperms=group" xbtDaemon;
+            pkgs.runCommand "splora-nixos-datum-user-and-cookie" { } "echo ok > $out";
+
+          nixosDaemonPortsPairwiseDistinct =
+            let
+              evalDistinct = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  xbt = {
+                    enable = true;
+                    network = "xbt";
+                  };
+                };
+              };
+              evalOverlap = mkSploraEval {
+                instances = fiveDefaultInstances // {
+                  xbt = {
+                    enable = true;
+                    network = "xbt";
+                    p2pPort = 8333;
+                  };
+                };
+              };
+            in
+            assert !(hasFailedInfix evalDistinct "overlapping");
+            assert hasFailedInfix evalOverlap "overlapping";
+            assert hasFailedInfix evalOverlap "P2P";
+            pkgs.runCommand "splora-nixos-daemon-ports-pairwise-distinct" { } "echo ok > $out";
+
+          nixosInstancesRejectUnknownKeys =
+            let
+              unknown = builtins.tryEval (
+                (mkSploraEval {
+                  instances = fiveDefaultInstances // {
+                    mainnet = {
+                      network = "mainnet";
+                      startLocalDeamon = false;
+                    };
+                  };
+                }).config.systemd.services.splora-mainnet.serviceConfig.ExecStart
+              );
+            in
+            assert !unknown.success;
+            pkgs.runCommand "splora-nixos-instances-reject-unknown-keys" { } "echo ok > $out";
+
+          # Real QEMU VM: start bitcoind-mainnet (Core 32.2) next to
+          # bitcoind-xbt (Knots). Eval-time echo-ok checks cannot see
+          # bind failures. Test-only bitcoin.conf uses connect=0 so the
+          # daemons do not download mainnet or xbt chain.
+          # testers.runNixOSTest (nixpkgs testers.chapter.md).
+          nixosDaemonXbtAlongsideMainnet =
+            let
+              applianceBitcoind = pkgs.callPackage ./nix/bitcoind.nix { };
+              applianceKnots = pkgs.callPackage ./nix/bitcoind-knots.nix { };
+              noIbdConf = pkgs.writeText "splora-vm-no-ibd.conf" ''
+                # Test-only. Empty datadir. Do not download chain.
+                # No prune: daemon argv keeps -txindex=1.
+                connect=0
+                dnsseed=0
+                discover=0
+                listen=1
+                listenonion=0
+                maxconnections=0
+                dbcache=64
+                maxmempool=8
+              '';
+            in
+            pkgs.testers.runNixOSTest {
+              name = "nixos-daemon-xbt-alongside-mainnet";
+              # Single guest. Do not require /dev/net extra sandbox paths.
+              requiredFeatures = {
+                kvm = true;
+                nixos-test = true;
+                devnet = false;
+              };
+              nodes.machine = {
+                imports = [ (import ./nix/module.nix) ];
+                system.stateVersion = "25.05";
+                # Test node only. documentation.doc.enable (default true)
+                # realizes python3.14-doc. That Sphinx HTML build fails
+                # FileNotFoundError tools/static/search_scorer.js.
+                documentation.enable = false;
+                documentation.doc.enable = false;
+                virtualisation.memorySize = 8192;
+                virtualisation.cores = 4;
+                virtualisation.diskSize = 8192;
+                networking.firewall.enable = false;
+                environment.systemPackages = [
+                  pkgs.iproute2
+                  pkgs.procps
+                ];
+                environment.etc."splora-vm-no-ibd.conf".source = noIbdConf;
+                systemd.tmpfiles.rules = [
+                  "f /var/lib/bitcoind/mainnet/bitcoin.conf 0640 bitcoind bitcoind -"
+                  "f /var/lib/bitcoind/xbt/bitcoin.conf 0640 bitcoind bitcoind -"
+                ];
+                services.splora = {
+                  enable = true;
+                  hddBlocksDir = null;
+                  queueEnable = false;
+                  http.enable = false;
+                  package = pkgs.hello;
+                  httpPackage = pkgs.hello;
+                  liquidPackage = pkgs.hello;
+                  bitcoindPackage = applianceBitcoind;
+                  elementsdPackage = pkgs.hello;
+                  instances = lib.mkForce {
+                    mainnet = {
+                      enable = true;
+                      network = "mainnet";
+                      startLocalDaemon = true;
+                    };
+                    xbt = {
+                      enable = true;
+                      network = "xbt";
+                      startLocalDaemon = true;
+                      bitcoindPackage = applianceKnots;
+                    };
+                  };
+                };
+                systemd.services.splora-mainnet.enable = false;
+                systemd.services.splora-xbt.enable = false;
+                systemd.services.bitcoind-mainnet.serviceConfig = {
+                  Restart = lib.mkForce "no";
+                  BindReadOnlyPaths = [
+                    "/etc/splora-vm-no-ibd.conf:/var/lib/bitcoind/mainnet/bitcoin.conf"
+                  ];
+                  IPAddressDeny = "any";
+                  IPAddressAllow = [
+                    "localhost"
+                    "127.0.0.0/8"
+                    "::1"
+                  ];
+                };
+                systemd.services.bitcoind-xbt.serviceConfig = {
+                  Restart = lib.mkForce "no";
+                  BindReadOnlyPaths = [
+                    "/etc/splora-vm-no-ibd.conf:/var/lib/bitcoind/xbt/bitcoin.conf"
+                  ];
+                  IPAddressDeny = "any";
+                  IPAddressAllow = [
+                    "localhost"
+                    "127.0.0.0/8"
+                    "::1"
+                  ];
+                };
+              };
+              testScript = ''
+                def cmdline(unit):
+                    pid = machine.succeed(
+                        f"systemctl show -p MainPID --value {unit}"
+                    ).strip()
+                    return machine.succeed(
+                        f"tr '\\0' ' ' < /proc/{pid}/cmdline"
+                    )
+
+                def port_closed(port):
+                    out = machine.succeed(
+                        f"ss -H -ltn sport = :{port}"
+                    )
+                    assert out.strip() == "", out
+
+                main_cli = "${applianceBitcoind}/bin/bitcoin-cli"
+                knots_cli = "${applianceKnots}/bin/bitcoin-cli"
+
+                def rpc(cli, datadir, rpcport, method):
+                    return machine.succeed(
+                        f"{cli} -datadir={datadir} -rpcport={rpcport} {method}"
+                    ).strip()
+
+                machine.start()
+                machine.wait_for_unit("bitcoind-mainnet.service")
+                machine.wait_for_unit("bitcoind-xbt.service")
+                machine.succeed("systemctl is-active bitcoind-mainnet.service")
+                machine.succeed("systemctl is-active bitcoind-xbt.service")
+                machine.wait_until_succeeds("test -s /var/lib/bitcoind/mainnet/.cookie")
+                machine.wait_until_succeeds("test -s /var/lib/bitcoind/xbt/.cookie")
+                machine.wait_for_open_port(8332)
+                machine.wait_for_open_port(8333)
+                machine.wait_for_open_port(28332)
+                machine.wait_for_open_port(28333)
+
+                main_cmd = cmdline("bitcoind-mainnet")
+                xbt_cmd = cmdline("bitcoind-xbt")
+                assert "-listenonion=0" in main_cmd, main_cmd
+                assert "-listenonion=0" in xbt_cmd, xbt_cmd
+                assert "-bind=127.0.0.1:8333" in main_cmd, main_cmd
+                assert "-bind=127.0.0.1:28333" in xbt_cmd, xbt_cmd
+                assert "=onion" not in main_cmd, main_cmd
+                assert "=onion" not in xbt_cmd, xbt_cmd
+                assert "-rpcport=8332" in main_cmd, main_cmd
+                assert "-rpcport=28332" in xbt_cmd, xbt_cmd
+                assert "-port=28333" in xbt_cmd, xbt_cmd
+                assert "-rpcport=28332" not in main_cmd, main_cmd
+                assert "-rpcport=8332" not in xbt_cmd, xbt_cmd
+                assert "-port=28333" not in main_cmd, main_cmd
+                assert "bitcoind-knots" in xbt_cmd, xbt_cmd
+                assert "knots20260508" in xbt_cmd, xbt_cmd
+                assert "bitcoind-knots" not in main_cmd, main_cmd
+
+                # Pairwise distinct including P2P+1 onion targets.
+                # listenonion=0 plus -bind without =onion must leave
+                # 8334 and 28334 unbound.
+                port_closed(8334)
+                port_closed(28334)
+
+                assert rpc(main_cli, "/var/lib/bitcoind/mainnet", "8332", "getconnectioncount") == "0"
+                assert rpc(main_cli, "/var/lib/bitcoind/mainnet", "8332", "getblockcount") == "0"
+                assert rpc(knots_cli, "/var/lib/bitcoind/xbt", "28332", "getconnectioncount") == "0"
+                assert rpc(knots_cli, "/var/lib/bitcoind/xbt", "28332", "getblockcount") == "0"
+              '';
+            };
         in
         {
           nextest = built.nextest;
           clippy = built.clippy;
+          clippyDefaultAllTargets = built.clippyDefaultAllTargets;
+          clippyElectrumDiscoveryAllTargets = built.clippyElectrumDiscoveryAllTargets;
+          clippyLiquidAllTargets = built.clippyLiquidAllTargets;
+          clippyElectrumDiscoveryLiquidAllTargets = built.clippyElectrumDiscoveryLiquidAllTargets;
           fmt = built.fmt;
+          sploraNextestBitcoinOnly = built.sploraNextestBitcoinOnly;
           inherit nixosFiveInstances;
           inherit nixosTenUnits;
           inherit nixosQueueListenXorSocket;
           inherit nixosRemoteJsonrpcImport;
+          inherit bitcoindCpuFlags;
+          inherit nixosHddBlockStorage;
+          inherit nixosTestnet5OptIn;
+          inherit nixosXbtOptIn;
+          inherit nixosDatumUserAndCookie;
+          inherit nixosDaemonPortsPairwiseDistinct;
+          inherit nixosInstancesRejectUnknownKeys;
+          inherit nixosDaemonXbtAlongsideMainnet;
           inherit (built)
             craneToolchainVersions
             frontendShared

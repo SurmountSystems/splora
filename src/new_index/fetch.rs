@@ -1,7 +1,7 @@
 use rayon::prelude::*;
 
 #[cfg(not(feature = "liquid"))]
-use bitcoin::consensus::encode::{Decodable, deserialize};
+use bitcoin::consensus::encode::Decodable;
 #[cfg(feature = "liquid")]
 use elements::encode::{Decodable, deserialize};
 
@@ -11,10 +11,17 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::thread;
 
-use crate::chain::{Block, BlockHash, BlockSizeCompat};
+use crate::chain::{Block, BlockHash, BlockSizeCompat, Network};
 use crate::daemon::Daemon;
 use crate::errors::*;
 use crate::util::{HeaderEntry, SyncChannel, spawn_thread};
+use crate::xbt_header::XBT_EXTRA_BYTES;
+
+/// Extra 84 bytes after the 80-byte prefix of an XBT v2 header.
+type XbtExtra = [u8; XBT_EXTRA_BYTES];
+
+/// One parsed blk.dat row: block, recorded size, optional XBT v2 extra bytes.
+type FetchedBlockRow = (Block, u32, Option<XbtExtra>);
 
 #[derive(Clone, Copy, Debug)]
 pub enum FetchFrom {
@@ -39,8 +46,6 @@ pub struct BlockEntry {
     pub entry: HeaderEntry,
     pub size: u32,
 }
-
-type SizedBlock = (Block, u32);
 
 pub struct SequentialFetcher<T> {
     fetcher: Box<dyn FnOnce() -> Vec<Vec<T>>>,
@@ -82,7 +87,7 @@ pub fn bitcoind_sequential_fetcher(
                     .zip(entries)
                     .map(|(block, entry)| BlockEntry {
                         entry: entry.clone(), // TODO: remove this clone()
-                        size: block.get_block_size() as u32,
+                        size: indexed_block_size(&block, entry.xbt_extra()),
                         block,
                     })
                     .collect();
@@ -138,7 +143,7 @@ fn bitcoind_fetcher(
                     .zip(entries)
                     .map(|(block, entry)| BlockEntry {
                         entry: entry.clone(), // TODO: remove this clone()
-                        size: block.get_block_size() as u32,
+                        size: indexed_block_size(&block, entry.xbt_extra()),
                         block,
                     })
                     .collect();
@@ -156,6 +161,7 @@ fn blkfiles_fetcher(
     new_headers: Vec<HeaderEntry>,
 ) -> Result<Fetcher<Vec<BlockEntry>>> {
     let magic = daemon.magic();
+    let network = daemon.network();
     let blk_files = daemon.list_blk_files()?;
 
     let chan = SyncChannel::new(1);
@@ -164,15 +170,15 @@ fn blkfiles_fetcher(
     let mut entry_map: HashMap<BlockHash, HeaderEntry> =
         new_headers.into_iter().map(|h| (*h.hash(), h)).collect();
 
-    let parser = blkfiles_parser(blkfiles_reader(blk_files), magic);
+    let parser = blkfiles_parser(blkfiles_reader(blk_files), magic, network);
     Ok(Fetcher::from(
         chan.into_receiver(),
         spawn_thread("blkfiles_fetcher", move || {
             parser.map(|sizedblocks| {
                 let block_entries: Vec<BlockEntry> = sizedblocks
                     .into_iter()
-                    .filter_map(|(block, size)| {
-                        let blockhash = block.block_hash();
+                    .filter_map(|(block, size, extra)| {
+                        let blockhash = indexed_block_hash(&block, extra.as_ref());
                         entry_map
                             .remove(&blockhash)
                             .map(|entry| BlockEntry { block, entry, size })
@@ -235,7 +241,11 @@ fn blkfiles_reader(blk_files: Vec<PathBuf>) -> Fetcher<Vec<u8>> {
     )
 }
 
-fn blkfiles_parser(blobs: Fetcher<Vec<u8>>, magic: u32) -> Fetcher<Vec<SizedBlock>> {
+fn blkfiles_parser(
+    blobs: Fetcher<Vec<u8>>,
+    magic: u32,
+    network: Network,
+) -> Fetcher<Vec<FetchedBlockRow>> {
     let chan = SyncChannel::new(1);
     let sender = chan.sender();
 
@@ -244,7 +254,8 @@ fn blkfiles_parser(blobs: Fetcher<Vec<u8>>, magic: u32) -> Fetcher<Vec<SizedBloc
         spawn_thread("blkfiles_parser", move || {
             blobs.map(|blob| {
                 trace!("parsing {} bytes", blob.len());
-                let blocks = parse_blocks(blob, magic).expect("failed to parse blk*.dat file");
+                let blocks =
+                    parse_blocks(blob, magic, network).expect("failed to parse blk*.dat file");
                 sender
                     .send(blocks)
                     .expect("failed to send blocks from blk*.dat file");
@@ -253,7 +264,7 @@ fn blkfiles_parser(blobs: Fetcher<Vec<u8>>, magic: u32) -> Fetcher<Vec<SizedBloc
     )
 }
 
-fn parse_blocks(blob: Vec<u8>, magic: u32) -> Result<Vec<SizedBlock>> {
+fn parse_blocks(blob: Vec<u8>, magic: u32, network: Network) -> Result<Vec<FetchedBlockRow>> {
     let mut cursor = Cursor::new(&blob);
     let mut slices = vec![];
     let max_pos = blob.len() as u64;
@@ -293,7 +304,38 @@ fn parse_blocks(blob: Vec<u8>, magic: u32) -> Result<Vec<SizedBlock>> {
     Ok(super::THREAD_POOL.install(|| {
         slices
             .into_par_iter()
-            .map(|(slice, size)| (deserialize(slice).expect("failed to parse Block"), size))
+            .map(|(slice, size)| {
+                let (block, extra) = decode_blk_slice(network, slice);
+                (block, size, extra)
+            })
             .collect()
     }))
+}
+
+fn indexed_block_size(block: &Block, extra: Option<&XbtExtra>) -> u32 {
+    (block.get_block_size() as u32).saturating_add(extra.map(|e| e.len() as u32).unwrap_or(0))
+}
+
+fn indexed_block_hash(block: &Block, extra: Option<&XbtExtra>) -> BlockHash {
+    #[cfg(not(feature = "liquid"))]
+    {
+        crate::util::header_hash_with_extra(&block.header, extra)
+    }
+    #[cfg(feature = "liquid")]
+    {
+        let _ = extra;
+        block.block_hash()
+    }
+}
+
+fn decode_blk_slice(network: Network, slice: &[u8]) -> (Block, Option<XbtExtra>) {
+    #[cfg(not(feature = "liquid"))]
+    {
+        crate::util::decode_indexed_block(network, slice).expect("failed to parse Block")
+    }
+    #[cfg(feature = "liquid")]
+    {
+        let _ = network;
+        (deserialize(slice).expect("failed to parse Block"), None)
+    }
 }

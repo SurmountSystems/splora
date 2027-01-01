@@ -4,11 +4,11 @@ This file is the Open leftover list for the approved production indexer work.
 Chat status is not this list. Dual honesty: finished slices are not Open;
 sibling paths that are still unfixed stay here.
 
-The last review pass (`/tmp/grok-1000/grok-review-splora-prod.md`) has **0
+The last review pass has **0
 open issues**. Queue HTTP writes only `/var/lib/splora/queue`. The allowlist
 stays `/var/lib/splora/allow-npubs`. Those review items are not leftover.
 
-## Already in the tree (do not re-open)
+## Already in the tree
 
 The crate is named `splora`. Crane builds `splora` and `splora-liquid`.
 Fetch uses crates.io. `Cargo.lock` pins exact crates. `cargo-deny.toml` and
@@ -35,7 +35,7 @@ in 2 minutes 43 seconds (`all checks passed!`). It built
 `checks.x86_64-linux.splora`, `splora-liquid`, `splora-http`,
 `nextest`, and `rocksdbMoldLink` on surmount-1. Nix omitted
 aarch64-linux. That omit is not a fail. Flake check is not
-`cargo audit`. The 2026-09-22 Menhera lock has rustls **0.23.45**, which closes [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285) (accessed: 2026-09-22). That advisory is not Open. There is no `test-remote` recipe. Nix omitted aarch64-linux.
+`cargo audit`. The 2026-09-22 lock has rustls **0.23.45**, which closes [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285) (accessed: 2026-09-22). That advisory is not Open. There is no `test-remote` recipe. Nix omitted aarch64-linux.
 That omit is not a fail. `bitcoind` and
 `elementsd` evaluated. `packages.splora-http` built.
 `rocksdbMoldLink` observed `NEEDED librocksdb`. Previously untracked
@@ -69,11 +69,11 @@ features off, clap **4.6.6**, stderrlog **0.6.0**, and `serde-wincode`
 **0.1.2** / `wincode` **0.6.1**. `wincode` **0.6.1** is a direct
 `Cargo.toml` dependency because `src/util/bincode_util.rs` names
 `wincode::config`. `idna` 1.0.3 and `idna_adapter` 1.1.0 stayed.
-The 2026-09-09 Menhera lock refresh pinned `nostr` **0.45.4**. Direct
+The 2026-09-09 lock refresh pinned `nostr` **0.45.4**. Direct
 `rustls-pemfile` left the graph
 ([RUSTSEC-2025-0134](https://rustsec.org/advisories/RUSTSEC-2025-0134),
-accessed: 2026-09-09). The 2026-09-19 Menhera `cargo update` pinned
-`nostr` **0.45.5** and `rustls` **0.23.44**. The 2026-09-21 Menhera
+accessed: 2026-09-09). The 2026-09-19 `cargo update` pinned
+`nostr` **0.45.5** and `rustls` **0.23.44**. The 2026-09-21
 `cargo update` (UTC) then locked `cc` **1.4.6**, `lru-slab` **0.1.3**,
 and `tinyvec` **1.13.3**, and dropped `tinyvec_macros`. That day's
 lock had `rustls` **0.23.44**. `rocksdb` stayed 0.24.0
@@ -88,11 +88,9 @@ cargo-deny.toml` exited 0 (advisories ok, bans ok, licenses ok,
 sources ok). `cargo audit` that day exited 1 on
 [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285)
 (accessed: 2026-09-22) while rustls was **0.23.44**. That audit result
-is history. On 2026-09-22 the Menhera 7-day index
-(`sparse+https://index.crates.menhera.org/7d/` via
-`replace-with = "menhera-cooldown"` in `.cargo/config.toml`) served
+is history. On 2026-09-22 a retired cooldown index served
 rustls **0.23.45**. The lock update used that index. crates.io was
-not used to skip the 7-day wait. `cargo audit` did print `Updating
+not used to skip a cooldown wait. `cargo audit` did print `Updating`
 crates.io index` as its own yanked-crate check. That line is not how
 the lock was resolved. Cargo.toml already allowed rustls `0.23`. No
 manifest edit. The locked checksum is
@@ -282,7 +280,7 @@ points at that file. Do not list `FORK.md` as Open. Section 9 points at
 [doc/mempool-latent-prs.md](doc/mempool-latent-prs.md) for the eleven
 open parent Mempool electrs pull requests plus branch
 `mononaut/page-sizes`. Lineage stays Mempool. This tree did not fork
-Blockstream. That decision log is in the tree. Do not re-open it.
+Blockstream. That decision log is in the tree.
 
 `sendrawtransaction` JSON is `[hex, 0]` via `sendrawtransaction_params`.
 Named test `sendrawtransaction_params_are_hex_and_numeric_zero_maxfeerate`
@@ -348,7 +346,7 @@ tarball SHA-256 is
 Nix SRI is `sha256-aQtnvdrcXobxKzdbI1JPVdM2CNOSeNDQ5Tka9Z0ZvGs=`.
 CVE-2026-117348 and CVE-2026-117349 are the named reason this tree left
 31.1. splora#2 retargeted 32.1 to 32.2. The 32.1 pin never shipped.
-Local units keep `-txindex=1` (`nix/module.nix` line 427). This tree
+Local units keep `-txindex=1` (`nix/module.nix` daemonArgv). This tree
 does not pass `assumevalid`. Core 32 changes the txindex database
 version. An existing `-txindex=1` datadir upgraded to Core 32 cannot
 simply roll back to Core 31 without reindexing txindex. This git tree
@@ -382,6 +380,42 @@ That is shared nixpkgs secp256k1 0.8.0, not an in-tarball secp
 compile-in. Drv eval alone is no longer the last word for Core secp.
 That 31.1 ELF has no `NEEDED` libleveldb.
 
+This wave documents GitHub issues in
+[FORK.md](FORK.md) section 4 and
+[doc/upstream-pins.md](doc/upstream-pins.md).
+
+- [splora#2](https://github.com/SurmountSystems/splora/issues/2)
+  CPU targets on Core 32.2 (`-march=x86-64-v3` default,
+  inherit `gcc.arch`, forbid `native`, overlay `final.callPackage`).
+  That CPU pin is claimed in this tree.
+- [splora#4](https://github.com/SurmountSystems/splora/issues/4) HDD
+  blocks dir (`hddBlocksDir` default `"/mnt/hdd"`, `-datadir` stays
+  `/var/lib`, nested `--blocks-dir` table in FORK.md). That option is
+  claimed. The upgrade caveat is Refs: hosts without `/mnt/hdd` as a
+  mount must set `hddBlocksDir = null`, or move existing
+  `/var/lib/.../blocks` onto the mount first.
+- [splora#8](https://github.com/SurmountSystems/splora/issues/8) opt-in
+  testnet5. Indexer `--network testnet5` is claimed (BIP 95 v1.0.0
+  constants, frozen ports, `/testnet5` before `/testnet`, not a default
+  instance). The local testnet5 daemon package stays Refs, not Closes.
+  `chainArgv` is `["-chain=testnet5"]` only. `startLocalDaemon` defaults
+  to false. Enabling a local testnet5 daemon requires an explicit
+  package override. Never silent Core 32.2.
+- [splora#3](https://github.com/SurmountSystems/splora/issues/3) opt-in
+  xbt / Knots / DATUM. Indexer `--network xbt` is claimed (Knots git
+  commit `b4c8f9f4aa5715c98d0d550fc1395c2cc7a416f1`, DATUM git commit
+  `69c61a95cb941c35138c30b8d738e789ad8cdac1`, XBT split and BLAKE2b
+  heights, `/xbt` prefix). DATUM runs as user and group `datum` with
+  `StateDirectory = "datum"` (`/var/lib/datum`). `enable = false` wins.
+  `xbt` is required when DATUM is on. Knots BLAKE2b-header support stays
+  Refs, not Closes. Sampled Knots implements header v2 with version bit
+  `0x80000000` and BLAKE2b hashing of extra header bytes. Knots source
+  does not name XBT.
+
+The Knots tarball SHA-256 in
+[doc/upstream-pins.md](doc/upstream-pins.md) is the `sha256` string
+quoted from `nix/bitcoind-knots.nix` on disk.
+
 ## Shared path crate called from both apps in tests
 
 The shared path crate `splora-frontend-shared` exists at `frontend/shared`. An earlier `cargo test --manifest-path frontend/shared/Cargo.toml` exited 0, with 15 tests. Evidence report: `/home/hunter/.agents/reports/frontend-shared.md`. That count is the path-crate run. It is not the latest shared test. The serde note and the port-test run further down are earlier shared runs. The latest shared cargo test is under Shared field contract below.
@@ -396,7 +430,7 @@ The shared path crate exists and both apps call it in tests for the data routes 
 
 ## Shared serde structs
 
-`frontend/shared/src/wire.rs` has serde structs. `cargo test --manifest-path frontend/shared/Cargo.toml` exited 0. This serde-era shared run is not the latest shared test. The port run under Shared port tests below is 89 of 89 ported Angular rows, and that run is earlier than the shared field contract. The latest shared cargo test is under Shared field contract below. `reqwest` was not added. The note the specialist wrote is `/home/hunter/.agents/reports/shared-serde.md`. Those structs deserialize the indexer JSON this tree already emits. The older string parsers in `parse` are unchanged. The request builder does not need an HTTP client.
+`frontend/shared/src/wire.rs` has serde structs. `cargo test --manifest-path frontend/shared/Cargo.toml` exited 0. This serde-era shared run is not the latest shared test. The port run under Shared port tests below is 89 of 89 ported Angular rows, and that run is earlier than the shared field contract. The latest shared cargo test is under Shared field contract below. `reqwest` was not added. Those structs deserialize the indexer JSON this tree already emits. The older string parsers in `parse` are unchanged. The request builder does not need an HTTP client.
 
 Web deserializes ship-in-v1 JSON with those structs. `cargo test --manifest-path frontend/web/Cargo.toml` exited 0 (36 explorer tests plus missing_signer). The note is `/home/hunter/.agents/reports/web-shared-structs.md`. Each screen parser returns a type from `splora_frontend_shared::wire`. That cargo result is earlier than the headless Brave run and earlier than the web layouts cargo test under Web layouts below. The later web multi-address UTXO run is under Web multi-address UTXO value below. The latest web cargo result is under Web shared block and transaction rows below. The web explorer is not done. The screens are not done.
 
@@ -462,6 +496,25 @@ The frontend Angular test port is finished at 177 ported, 0 later, and 0 no back
 
 ## Open
 
+Indexer `--network testnet5` and `--network xbt` are claimed in this
+tree. The local testnet5 daemon package stays Refs, not Closes, on
+[splora#8](https://github.com/SurmountSystems/splora/issues/8). Knots
+BLAKE2b-header support stays Refs, not Closes, on
+[splora#3](https://github.com/SurmountSystems/splora/issues/3). HDD
+upgrade hosts without `/mnt/hdd` as a mount stay Refs on
+[splora#4](https://github.com/SurmountSystems/splora/issues/4). CPU
+targets on Core 32.2 are claimed on
+[splora#2](https://github.com/SurmountSystems/splora/issues/2). Those
+pins live in [FORK.md](FORK.md) section 4.
+
+Concatenated Electrum `blockchain.block.headers` hex is `wire_bytes()`
+per header and is variable-length on XBT: 80 bytes for Bitcoin-family
+networks, 80 or 164 bytes for XBT. Standard Electrum clients cannot
+split those concatenated XBT responses into fixed 80-byte headers.
+REST `GET /block/:hash/header` is the XBT path (328 hex characters for
+a 164-byte XBT v2 header). That Electrum concatenation on XBT is
+UNVERIFIED.
+
 The rest-of-indexer wave is in the tree. Shared parsers are in frontend/shared. The GPUI program shows compact history, a multi-address post, per-output spends, the transaction at an index, raw header and raw block and raw transaction and merkleblock proof beside the rows, and the liquid registry and supply only on liquid. That GPUI review passed. The Leptos page shows raw block bytes and raw transaction bytes as hex beside the rows, and a failed block-height body is a notice. The review of that Leptos fix passed. The frontend Angular test port in `doc/angular-test-port.md` is 177 ported, 0 later, and 0 no backend. Arithmetic: 177 plus 0 plus 0 equals 177. Mining, statistics, prices, replace-by-fee, and lightning are served in the frontend shared contract. Lightning tests use LND REST fixtures, not gRPC. Indexer REST match arms for those paths may still be landing. A person has not used either program against a live indexer.
 
 ### Explorer screens
@@ -502,19 +555,17 @@ is dirty and that app `apps.x86_64-linux.popular-scripts` lacks
 attribute `meta`. Those warnings did not fail the check. No product
 source files changed. That recipe is not `cargo audit` and not
 `cargo deny`. It is not leftover. The crane
-Menhera DNS miss (`Could not resolve host: index.crates.menhera.org`
-on `splora-deps-3.4.0-dev` after vendor) is fixed in `flake.nix`.
+retired cooldown-index DNS miss after vendor is fixed in `flake.nix`.
 
-Agents do not stage. Agents do not commit. The git commit `7983f19` exists. Trunk 0.21.14 and wasm-pack 0.15.0 are installed. Do not ask the operator to install Trunk or to commit again.
+The git commit `7983f19` exists. Trunk 0.21.14 and wasm-pack 0.15.0 are installed. Do not ask the operator to install Trunk or to commit again.
 
-### Agent-doable leftover
+### Closed advisory leftover
 
 [RUSTSEC-2026-0285](https://rustsec.org/advisories/RUSTSEC-2026-0285)
-(accessed: 2026-09-22) is not leftover. The 2026-09-22 Menhera lock
-(`sparse+https://index.crates.menhera.org/7d/` via
-`replace-with = "menhera-cooldown"`) has rustls **0.23.45**. That
-version was on the Menhera 7-day index. The lock update used that
-index. crates.io was not used to skip the 7-day wait. `cargo audit`
+(accessed: 2026-09-22) is not leftover. The 2026-09-22 lock
+has rustls **0.23.45**. That
+version came from a retired cooldown index. The lock update used that
+index. crates.io was not used to skip a cooldown wait. `cargo audit`
 on 2026-09-22 loaded advisory-db HEAD
 `17af77682cecd2afa72b217ad7c6c30585d5003f`, scanned 312 crate
 dependencies, and printed no vulnerability. Exit 0. No audit rows
@@ -558,8 +609,8 @@ linking.
 
 MWCK reorg replay is in the tree. `notify_new_tip` is not a no-op when
 the new height is lower or equal and the tip hash changed. Orphaned
-heights emit `removed`, then the new branch emits `confirmed`. Do not
-re-open MWCK.
+heights emit `removed`, then the new branch emits `confirmed`. MWCK is
+closed.
 
 `Allowlist::watch` has a live inotify unit test in `src/auth.rs`
 (`watch_reloads_listed_npub_without_calling_reload`). That is not leftover.
@@ -608,7 +659,7 @@ Native end-to-end was an earlier one-test window run. `env -u WAYLAND_DISPLAY -u
 
 The frontend Angular test port is finished at 177 ported, 0 later, and 0 no backend. Arithmetic: 177 plus 0 plus 0 equals 177. Mining, statistics, prices, replace-by-fee, and lightning are served in the frontend shared contract. Lightning tests use LND REST fixtures, not gRPC. Indexer REST match arms for those paths may still be landing. Still out: indexer HTTP for those paths, acceleration, charts, live block graphic, a browser run against a live indexer, and a window a person sat in front of. If both user interfaces change, that work still uses two app coordinators, one web and one native. Do not assign both apps to one coordinator. Explorer surfaces for mining, prices, lightning, acceleration, RBF, stale tips, statistics, named wallets, faucet, and liquid reserves stay out until the indexer has an API for them. They are not the current job. The explorer is not finished. The screens are not done.
 
-The Menhera wait for rustls >=0.23.45 is done. The 2026-09-22 lock
+The wait for rustls >=0.23.45 is done. The 2026-09-22 lock
 has rustls **0.23.45**. The locked checksum is
 `0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634`.
 The same wave locked clap **4.6.7**, clap_builder **4.6.7**, clap_lex
@@ -654,15 +705,14 @@ system leveldb. Do not invent one. Do not copy C into git. Elements
 23.3.3 still vendors secp256k1 and leveldb. System linking on Elements
 remains unproven.
 
-Do not re-open clap 4, wallet-on, MWCK, nginx, or RocksDB LRU-share.
-Sharing one RocksDB LRU across indexer processes is not Open. Do not
-put `pkgs.nixosTest` on `just check-remote`. e2e/QEMU stays off that
-gate. Do not re-open Mempool #84, the #145 history-row cap, the #154
-rest-stop then flush then bounded Electrum join order, or the unbounded
-`max_txs` clamp against existing REST knobs. Do not take
-`MAX_HISTORY_TXS = 100`. Skip rows stay skip. Liquid peg-in REST
-`sigops` is closed. The hung Electrum join before the watchdog is
-closed.
+Clap 4, wallet-on, MWCK, nginx, and RocksDB LRU-share are closed. Sharing
+one RocksDB LRU across indexer processes is not Open. `just check-remote`
+does not run `pkgs.nixosTest`. e2e/QEMU stays off that gate. Mempool #84,
+the #145 history-row cap, the #154 rest-stop then flush then bounded Electrum
+join order, and the unbounded `max_txs` clamp against existing REST knobs
+are closed. This tree does not take `MAX_HISTORY_TXS = 100`. Skip rows stay
+skip. Liquid peg-in REST `sigops` is closed. The hung Electrum join before
+the watchdog is closed.
 
 ## Calculator and fiat
 
