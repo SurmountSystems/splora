@@ -7,14 +7,15 @@
 //! `/testnet5` is matched before `/testnet`. `/xbt` is a real backend.
 
 use crate::http_types::{
-    CollectRequestBodyError, HttpRequest, HttpResponse, MAX_BODY_SIZE, collect_request_body,
-    empty_body, full_body, payload_too_large_response,
+    CollectRequestBodyError, HttpRequest, HttpResponse, MAX_BODY_SIZE, REQUEST_BODY_TIMEOUT,
+    collect_request_body, empty_body, full_body, http1_builder_with_header_read_timeout,
+    payload_too_large_response,
 };
 use bytes::{Buf, Bytes};
 use clap::{Arg, Command};
 use http_body_util::{BodyExt, Full};
-use hyper::header::{HeaderValue, LOCATION};
-use hyper::server::conn::{http1, http2};
+use hyper::header::{CONNECTION, HOST, HeaderName, HeaderValue, LOCATION, UPGRADE};
+use hyper::server::conn::http2;
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper_util::client::legacy::Client;
@@ -27,10 +28,16 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Once;
+use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 
 const DEFAULT_SOCKET_DIR: &str = "/run/splora";
+const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const HTTP1_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(50);
+
+type UnixHttpClient = Client<UnixConnector, Full<Bytes>>;
 
 /// Indexer HTTP unix instance names (NixOS `services.splora.instances`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +152,73 @@ pub fn is_electrum_socket(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| n.ends_with("electrum.sock"))
+}
+
+fn plain_status(status: StatusCode, body: &'static str) -> HttpResponse {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", "text/plain")
+        .body(full_body(body))
+        .unwrap_or_else(|_| Response::new(full_body(body)))
+}
+
+fn redirect_307(location: &str, query: Option<&str>) -> HttpResponse {
+    let location = match query {
+        Some(q) => format!("{location}?{q}"),
+        None => location.to_string(),
+    };
+    Response::builder()
+        .status(StatusCode::TEMPORARY_REDIRECT)
+        .header(LOCATION, location)
+        .body(empty_body())
+        .unwrap_or_else(|_| Response::new(empty_body()))
+}
+
+/// RFC 9110 hop-by-hop headers. When `preserve_upgrade` is true, keep
+/// Connection and Upgrade for WebSocket 101.
+fn strip_hop_by_hop_headers(headers: &mut HeaderMap, preserve_upgrade: bool) {
+    let mut nominated: Vec<HeaderName> = Vec::new();
+    if !preserve_upgrade {
+        for value in headers.get_all(CONNECTION) {
+            if let Ok(s) = value.to_str() {
+                for token in s.split(',') {
+                    let name = token.trim();
+                    if !name.is_empty()
+                        && let Ok(hn) = HeaderName::from_bytes(name.as_bytes())
+                    {
+                        nominated.push(hn);
+                    }
+                }
+            }
+        }
+    }
+    for name in [
+        "keep-alive",
+        "proxy-connection",
+        "transfer-encoding",
+        "te",
+        "trailer",
+    ] {
+        headers.remove(name);
+    }
+    if !preserve_upgrade {
+        headers.remove(CONNECTION);
+        headers.remove(UPGRADE);
+        for name in nominated {
+            headers.remove(name);
+        }
+    }
+}
+
+fn ensure_host_from_authority(headers: &mut HeaderMap, uri: &hyper::Uri) {
+    if headers.contains_key(HOST) {
+        return;
+    }
+    if let Some(auth) = uri.authority()
+        && let Ok(v) = HeaderValue::from_str(auth.as_str())
+    {
+        headers.insert(HOST, v);
+    }
 }
 
 fn ensure_crypto_provider() {
@@ -269,8 +343,14 @@ pub async fn serve(
     let tcp_cfg = tls13_server_config(certs_tcp, key_tcp, &[b"h2", b"http/1.1"])?;
     let quic_cfg = tls13_server_config(certs_quic, key_quic, &[b"h3"])?;
     let socket_dir = Arc::new(socket_dir);
-    let tcp = serve_tcp_tls(listen, tcp_cfg, Arc::clone(&socket_dir));
-    let udp = serve_quic(quic, quic_cfg, socket_dir);
+    let client = Arc::new(UnixHttpClient::unix());
+    let tcp = serve_tcp_tls(
+        listen,
+        tcp_cfg,
+        Arc::clone(&socket_dir),
+        Arc::clone(&client),
+    );
+    let udp = serve_quic(quic, quic_cfg, socket_dir, client);
     tokio::select! {
         r = tcp => r,
         r = udp => r,
@@ -281,28 +361,41 @@ async fn serve_tcp_tls(
     addr: SocketAddr,
     tls: Arc<ServerConfig>,
     socket_dir: Arc<PathBuf>,
+    client: Arc<UnixHttpClient>,
 ) -> Result<(), String> {
     let listener = TcpListener::bind(addr)
         .await
         .map_err(|e| format!("tcp bind {addr}: {e}"))?;
     let acceptor = TlsAcceptor::from(tls);
     loop {
-        let (stream, _) = listener
-            .accept()
-            .await
-            .map_err(|e| format!("tcp accept: {e}"))?;
+        let (stream, _) = match listener.accept().await {
+            Ok(s) => s,
+            Err(e) => {
+                warn!("TCP accept error (retrying): {e}");
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+                continue;
+            }
+        };
         let acceptor = acceptor.clone();
         let socket_dir = Arc::clone(&socket_dir);
+        let client = Arc::clone(&client);
         tokio::spawn(async move {
-            let tls_stream = match acceptor.accept(stream).await {
-                Ok(s) => s,
-                Err(_) => return,
-            };
+            let tls_stream =
+                match tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await {
+                    Ok(Ok(s)) => s,
+                    _ => return,
+                };
             let alpn = tls_stream.get_ref().1.alpn_protocol().map(|p| p.to_vec());
             let dir = Arc::clone(&socket_dir);
+            let client = Arc::clone(&client);
             let svc = service_fn(move |req: HttpRequest| {
                 let dir = Arc::clone(&dir);
-                async move { Ok::<_, hyper::Error>(handle_front(req, dir.as_path()).await) }
+                let client = Arc::clone(&client);
+                async move {
+                    Ok::<_, hyper::Error>(
+                        handle_front_with_client(req, dir.as_path(), client.as_ref()).await,
+                    )
+                }
             });
             let io = TokioIo::new(tls_stream);
             match alpn.as_deref() {
@@ -312,7 +405,7 @@ async fn serve_tcp_tls(
                         .await;
                 }
                 _ => {
-                    let _ = http1::Builder::new()
+                    let _ = http1_builder_with_header_read_timeout(HTTP1_HEADER_READ_TIMEOUT)
                         .serve_connection(io, svc)
                         .with_upgrades()
                         .await;
@@ -326,6 +419,7 @@ async fn serve_quic(
     addr: SocketAddr,
     tls: Arc<ServerConfig>,
     socket_dir: Arc<PathBuf>,
+    client: Arc<UnixHttpClient>,
 ) -> Result<(), String> {
     let quic_crypto = quinn::crypto::rustls::QuicServerConfig::try_from(tls)
         .map_err(|e| format!("quic tls: {e}"))?;
@@ -338,12 +432,13 @@ async fn serve_quic(
             None => return Ok(()),
         };
         let socket_dir = Arc::clone(&socket_dir);
+        let client = Arc::clone(&client);
         tokio::spawn(async move {
-            let conn = match incoming.await {
-                Ok(c) => c,
-                Err(_) => return,
+            let conn = match tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, incoming).await {
+                Ok(Ok(c)) => c,
+                _ => return,
             };
-            if let Err(e) = handle_h3_connection(conn, socket_dir).await {
+            if let Err(e) = handle_h3_connection(conn, socket_dir, client).await {
                 log::debug!("h3 connection: {e}");
             }
         });
@@ -353,6 +448,7 @@ async fn serve_quic(
 async fn handle_h3_connection(
     conn: quinn::Connection,
     socket_dir: Arc<PathBuf>,
+    client: Arc<UnixHttpClient>,
 ) -> Result<(), String> {
     // Bytes must be named: h3_quinn::Connection implements Connection<B> for every Buf.
     let mut h3_conn =
@@ -363,7 +459,8 @@ async fn handle_h3_connection(
         match h3_conn.accept().await {
             Ok(Some(resolver)) => {
                 let socket_dir = Arc::clone(&socket_dir);
-                tokio::spawn(handle_h3_accepted(resolver, socket_dir));
+                let client = Arc::clone(&client);
+                tokio::spawn(handle_h3_accepted(resolver, socket_dir, client));
             }
             Ok(None) => break,
             Err(e) => return Err(e.to_string()),
@@ -375,10 +472,11 @@ async fn handle_h3_connection(
 async fn handle_h3_accepted(
     resolver: h3::server::RequestResolver<h3_quinn::Connection, Bytes>,
     socket_dir: Arc<PathBuf>,
+    client: Arc<UnixHttpClient>,
 ) {
     match resolver.resolve_request().await {
         Ok((req, stream)) => {
-            if let Err(e) = handle_h3_resolved(req, stream, socket_dir).await {
+            if let Err(e) = handle_h3_resolved(req, stream, socket_dir, client).await {
                 log::debug!("h3 request: {e}");
             }
         }
@@ -395,60 +493,11 @@ fn handle_h3_body_append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), StatusC
     Ok(())
 }
 
-async fn handle_h3_resolved(
-    req: http::Request<()>,
-    mut stream: h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
-    socket_dir: Arc<PathBuf>,
+async fn send_h3_response(
+    stream: &mut h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
+    mut resp: HttpResponse,
 ) -> Result<(), String> {
-    let oversize = req
-        .headers()
-        .get(http::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<u64>().ok())
-        .is_some_and(|n| n > MAX_BODY_SIZE as u64);
-    if oversize {
-        let h3_resp = http::Response::builder()
-            .status(http::StatusCode::PAYLOAD_TOO_LARGE)
-            .body(())
-            .map_err(|e| e.to_string())?;
-        stream
-            .send_response(h3_resp)
-            .await
-            .map_err(|e| e.to_string())?;
-        let _ = stream.finish().await;
-        return Ok(());
-    }
-    let mut body = Vec::new();
-    while let Some(mut chunk) = stream.recv_data().await.map_err(|e| e.to_string())? {
-        let n = chunk.remaining();
-        let bytes = chunk.copy_to_bytes(n);
-        if handle_h3_body_append(&mut body, &bytes).is_err() {
-            let h3_resp = http::Response::builder()
-                .status(http::StatusCode::PAYLOAD_TOO_LARGE)
-                .body(())
-                .map_err(|e| e.to_string())?;
-            stream
-                .send_response(h3_resp)
-                .await
-                .map_err(|e| e.to_string())?;
-            let _ = stream.finish().await;
-            return Ok(());
-        }
-    }
-    let method = req.method().clone();
-    let path = req.uri().path().to_string();
-    let query = req.uri().query().map(str::to_string);
-    let headers = req.headers().clone();
-    let resp = dispatch(
-        method,
-        &path,
-        query.as_deref(),
-        headers,
-        Bytes::from(body),
-        None,
-        socket_dir.as_path(),
-    )
-    .await;
+    strip_hop_by_hop_headers(resp.headers_mut(), false);
     let status = resp.status().as_u16();
     let mut builder = http::Response::builder().status(status);
     for (k, v) in resp.headers().iter() {
@@ -470,103 +519,198 @@ async fn handle_h3_resolved(
     Ok(())
 }
 
+async fn handle_h3_resolved(
+    req: http::Request<()>,
+    mut stream: h3::server::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
+    socket_dir: Arc<PathBuf>,
+    client: Arc<UnixHttpClient>,
+) -> Result<(), String> {
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().map(str::to_string);
+    let (network, backend_path) = match route(&path) {
+        Route::Proxy {
+            network,
+            backend_path,
+        } => (network, backend_path),
+        Route::Redirect307 { location } => {
+            return send_h3_response(&mut stream, redirect_307(&location, query.as_deref())).await;
+        }
+        Route::NotFound => {
+            return send_h3_response(
+                &mut stream,
+                plain_status(StatusCode::NOT_FOUND, "not found"),
+            )
+            .await;
+        }
+    };
+    let oversize = req
+        .headers()
+        .get(http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .is_some_and(|n| n > MAX_BODY_SIZE as u64);
+    if oversize {
+        return send_h3_response(&mut stream, payload_too_large_response()).await;
+    }
+    let mut body = Vec::new();
+    let read_res = tokio::time::timeout(REQUEST_BODY_TIMEOUT, async {
+        while let Some(mut chunk) = stream.recv_data().await.map_err(|e| e.to_string())? {
+            let n = chunk.remaining();
+            let bytes = chunk.copy_to_bytes(n);
+            if handle_h3_body_append(&mut body, &bytes).is_err() {
+                return Ok::<bool, String>(true);
+            }
+        }
+        Ok(false)
+    })
+    .await;
+    match read_res {
+        Ok(Ok(true)) => {
+            return send_h3_response(&mut stream, payload_too_large_response()).await;
+        }
+        Ok(Ok(false)) => {}
+        Ok(Err(e)) => return Err(e),
+        Err(_) => {
+            return send_h3_response(
+                &mut stream,
+                plain_status(StatusCode::REQUEST_TIMEOUT, "Request timeout"),
+            )
+            .await;
+        }
+    }
+    let method = req.method().clone();
+    let mut headers = req.headers().clone();
+    ensure_host_from_authority(&mut headers, req.uri());
+    let resp = dispatch_proxy(DispatchProxyArgs {
+        method,
+        network,
+        backend_path: &backend_path,
+        query: query.as_deref(),
+        headers,
+        body: Bytes::from(body),
+        upgrade: None,
+        socket_dir: socket_dir.as_path(),
+        client: client.as_ref(),
+    })
+    .await;
+    send_h3_response(&mut stream, resp).await
+}
+
 /// Route plus unix HTTP/1.1 proxy. Signet returns 307 without connecting.
-pub async fn handle_front<B>(mut req: Request<B>, socket_dir: &Path) -> HttpResponse
+pub async fn handle_front<B>(req: Request<B>, socket_dir: &Path) -> HttpResponse
+where
+    B: hyper::body::Body<Data = Bytes> + Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let client = UnixHttpClient::unix();
+    handle_front_with_client(req, socket_dir, &client).await
+}
+
+async fn handle_front_with_client<B>(
+    mut req: Request<B>,
+    socket_dir: &Path,
+    client: &UnixHttpClient,
+) -> HttpResponse
 where
     B: hyper::body::Body<Data = Bytes> + Send,
     B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let path = req.uri().path().to_string();
     let query = req.uri().query().map(str::to_string);
+    let (network, backend_path) = match route(&path) {
+        Route::Proxy {
+            network,
+            backend_path,
+        } => (network, backend_path),
+        Route::Redirect307 { location } => return redirect_307(&location, query.as_deref()),
+        Route::NotFound => return plain_status(StatusCode::NOT_FOUND, "not found"),
+    };
     let method = req.method().clone();
     // hyper 1 CanUpgrade is still Request/Response only, not http::request::Parts.
-    let upgrade = if req.headers().get("upgrade").is_some() {
+    let upgrade = if req.headers().get(UPGRADE).is_some() {
         Some(hyper::upgrade::on(&mut req))
     } else {
         None
     };
-    let headers = req.headers().clone();
+    let mut headers = req.headers().clone();
+    ensure_host_from_authority(&mut headers, req.uri());
     let bytes = match collect_request_body(req).await {
         Ok(c) => c,
         Err(CollectRequestBodyError::PayloadTooLarge) => return payload_too_large_response(),
+        Err(CollectRequestBodyError::Timeout) => {
+            return plain_status(StatusCode::REQUEST_TIMEOUT, "Request timeout");
+        }
         Err(CollectRequestBodyError::Body) => {
-            return Response::builder()
-                .status(StatusCode::BAD_REQUEST)
-                .body(full_body("bad body"))
-                .unwrap_or_else(|_| Response::new(full_body("bad body")));
+            return plain_status(StatusCode::BAD_REQUEST, "bad body");
         }
     };
-    dispatch(
+    dispatch_proxy(DispatchProxyArgs {
         method,
-        &path,
-        query.as_deref(),
+        network,
+        backend_path: &backend_path,
+        query: query.as_deref(),
         headers,
-        bytes,
+        body: bytes,
         upgrade,
         socket_dir,
-    )
+        client,
+    })
     .await
 }
 
-async fn dispatch(
+struct DispatchProxyArgs<'a> {
     method: Method,
-    path: &str,
-    query: Option<&str>,
+    network: NetworkId,
+    backend_path: &'a str,
+    query: Option<&'a str>,
     headers: HeaderMap,
     body: Bytes,
     upgrade: Option<hyper::upgrade::OnUpgrade>,
-    socket_dir: &Path,
-) -> HttpResponse {
-    match route(path) {
-        Route::Redirect307 { location } => {
-            let location = match query {
-                Some(q) => format!("{location}?{q}"),
-                None => location,
-            };
-            Response::builder()
-                .status(StatusCode::TEMPORARY_REDIRECT)
-                .header(LOCATION, location)
-                .body(empty_body())
-                .unwrap_or_else(|_| Response::new(empty_body()))
-        }
-        Route::NotFound => Response::builder()
-            .status(StatusCode::NOT_FOUND)
-            .body(full_body("not found"))
-            .unwrap_or_else(|_| Response::new(full_body("not found"))),
-        Route::Proxy {
-            network,
-            backend_path,
-        } => {
-            let socket = http_socket_path(socket_dir, network);
-            if is_electrum_socket(&socket) {
-                return Response::builder()
-                    .status(StatusCode::INTERNAL_SERVER_ERROR)
-                    .body(full_body("electrum socket refused"))
-                    .unwrap_or_else(|_| Response::new(empty_body()));
-            }
-            proxy_unix(
-                method,
-                &socket,
-                &backend_path,
-                query,
-                headers,
-                body,
-                upgrade,
-            )
-            .await
-        }
-    }
+    socket_dir: &'a Path,
+    client: &'a UnixHttpClient,
 }
 
-async fn proxy_unix(
+async fn dispatch_proxy(args: DispatchProxyArgs<'_>) -> HttpResponse {
+    let socket = http_socket_path(args.socket_dir, args.network);
+    if is_electrum_socket(&socket) {
+        return plain_status(StatusCode::INTERNAL_SERVER_ERROR, "electrum socket refused");
+    }
+    proxy_unix(UnixProxyArgs {
+        client: args.client,
+        method: args.method,
+        socket: &socket,
+        backend_path: args.backend_path,
+        query: args.query,
+        headers: args.headers,
+        body: args.body,
+        incoming_upgrade: args.upgrade,
+    })
+    .await
+}
+
+struct UnixProxyArgs<'a> {
+    client: &'a UnixHttpClient,
     method: Method,
-    socket: &Path,
-    backend_path: &str,
-    query: Option<&str>,
-    mut headers: HeaderMap,
+    socket: &'a Path,
+    backend_path: &'a str,
+    query: Option<&'a str>,
+    headers: HeaderMap,
     body: Bytes,
     incoming_upgrade: Option<hyper::upgrade::OnUpgrade>,
-) -> HttpResponse {
+}
+
+async fn proxy_unix(args: UnixProxyArgs<'_>) -> HttpResponse {
+    let UnixProxyArgs {
+        client,
+        method,
+        socket,
+        backend_path,
+        query,
+        mut headers,
+        body,
+        incoming_upgrade,
+    } = args;
+    strip_hop_by_hop_headers(&mut headers, incoming_upgrade.is_some());
     if !headers.contains_key("x-forwarded-proto") {
         headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
     }
@@ -576,27 +720,16 @@ async fn proxy_unix(
     };
     let uri: hyper::Uri = hyperlocal::Uri::new(socket, &uri_path).into();
     let mut builder = Request::builder().method(method).uri(uri);
-    for (k, v) in headers.iter() {
-        builder = builder.header(k, v);
+    if let Some(dst) = builder.headers_mut() {
+        *dst = headers;
     }
     let backend_req = match builder.body(Full::new(body)) {
         Ok(r) => r,
-        Err(_) => {
-            return Response::builder()
-                .status(StatusCode::BAD_REQUEST)
-                .body(full_body("bad request"))
-                .unwrap_or_else(|_| Response::new(empty_body()));
-        }
+        Err(_) => return plain_status(StatusCode::BAD_REQUEST, "bad request"),
     };
-    let client: Client<UnixConnector, Full<Bytes>> = Client::unix();
     let mut resp = match client.request(backend_req).await {
         Ok(r) => r,
-        Err(_) => {
-            return Response::builder()
-                .status(StatusCode::BAD_GATEWAY)
-                .body(full_body("backend unavailable"))
-                .unwrap_or_else(|_| Response::new(empty_body()));
-        }
+        Err(_) => return plain_status(StatusCode::BAD_GATEWAY, "backend unavailable"),
     };
     if resp.status() == StatusCode::SWITCHING_PROTOCOLS
         && let Some(client_up) = incoming_upgrade
@@ -619,15 +752,11 @@ async fn proxy_unix(
         return out;
     }
     let status = resp.status();
-    let headers = std::mem::take(resp.headers_mut());
+    let mut headers = std::mem::take(resp.headers_mut());
+    strip_hop_by_hop_headers(&mut headers, false);
     let bytes = match resp.into_body().collect().await {
         Ok(c) => c.to_bytes(),
-        Err(_) => {
-            return Response::builder()
-                .status(StatusCode::BAD_GATEWAY)
-                .body(full_body("backend unavailable"))
-                .unwrap_or_else(|_| Response::new(empty_body()));
-        }
+        Err(_) => return plain_status(StatusCode::BAD_GATEWAY, "backend unavailable"),
     };
     let mut out = Response::builder()
         .status(status)
@@ -641,7 +770,9 @@ async fn proxy_unix(
 mod tests {
     use super::*;
     use bytes::Bytes;
-    use http_body_util::{BodyExt, Empty};
+    use http_body_util::{BodyExt, Empty, Full};
+    use hyper::header::{CONNECTION, HOST, HeaderValue, UPGRADE};
+    use hyper::server::conn::http1;
     use hyper::service::service_fn;
     use rustls::ClientConfig;
     use rustls::pki_types::ServerName;
@@ -1069,5 +1200,147 @@ Nt4lIHa63WwcYB/eIviuEZEtfw2yog40VqTyPWcY5SsHFMqlN/BoVyEw
         let mut exact = Vec::new();
         handle_h3_body_append(&mut exact, &vec![1u8; MAX_BODY_SIZE]).unwrap();
         assert_eq!(exact.len(), MAX_BODY_SIZE);
+    }
+
+    #[test]
+    fn hop_by_hop_headers_are_stripped() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            CONNECTION,
+            HeaderValue::from_static("keep-alive, x-custom-hop"),
+        );
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        headers.insert("x-custom-hop", HeaderValue::from_static("1"));
+        headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
+        headers.insert("content-type", HeaderValue::from_static("application/json"));
+        strip_hop_by_hop_headers(&mut headers, false);
+        assert!(headers.get(CONNECTION).is_none());
+        assert!(headers.get("keep-alive").is_none());
+        assert!(headers.get("transfer-encoding").is_none());
+        assert!(headers.get("x-custom-hop").is_none());
+        assert!(headers.get(UPGRADE).is_none());
+        assert_eq!(headers.get("content-type").unwrap(), "application/json");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(CONNECTION, HeaderValue::from_static("Upgrade"));
+        headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
+        headers.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        strip_hop_by_hop_headers(&mut headers, true);
+        assert!(headers.get(CONNECTION).is_some());
+        assert!(headers.get(UPGRADE).is_some());
+        assert!(headers.get("transfer-encoding").is_none());
+        assert!(headers.get("keep-alive").is_none());
+    }
+
+    /// Named contract: every Connection header nominates hop-by-hop names.
+    #[test]
+    fn strip_hop_by_hop_headers_strips_names_from_every_connection_header() {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONNECTION, HeaderValue::from_static("keep-alive"));
+        headers.append(
+            CONNECTION,
+            HeaderValue::from_static("x-second-connection-hop"),
+        );
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        headers.insert("x-second-connection-hop", HeaderValue::from_static("1"));
+        headers.insert("content-type", HeaderValue::from_static("application/json"));
+        strip_hop_by_hop_headers(&mut headers, false);
+        assert!(headers.get(CONNECTION).is_none());
+        assert!(headers.get("keep-alive").is_none());
+        assert!(
+            headers.get("x-second-connection-hop").is_none(),
+            "a second Connection header must still nominate hop-by-hop names"
+        );
+        assert_eq!(headers.get("content-type").unwrap(), "application/json");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
+        headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
+        headers.insert("keep-alive", HeaderValue::from_static("timeout=5"));
+        strip_hop_by_hop_headers(&mut headers, true);
+        assert!(headers.get(CONNECTION).is_some());
+        assert!(headers.get(UPGRADE).is_some());
+        assert!(headers.get("keep-alive").is_none());
+    }
+
+    /// Named contract: oversize POST to `/signet` is 307 and `/nonexistent` is
+    /// 404 without collecting the body or opening a backend socket.
+    #[tokio::test]
+    async fn redirect_and_not_found_skip_body_collection() {
+        let dir = tempfile::tempdir().unwrap();
+        let hits = Arc::new(AtomicU64::new(0));
+        let last = Arc::new(Mutex::new(String::new()));
+        tokio::spawn(echo_path_server(
+            dir.path().join("mutinynet.http.sock"),
+            Arc::clone(&hits),
+            Arc::clone(&last),
+        ));
+        tokio::spawn(echo_path_server(
+            dir.path().join("mainnet.http.sock"),
+            Arc::clone(&hits),
+            Arc::clone(&last),
+        ));
+        wait_for_socket(&dir.path().join("mutinynet.http.sock")).await;
+        wait_for_socket(&dir.path().join("mainnet.http.sock")).await;
+
+        let oversize = vec![0u8; MAX_BODY_SIZE + 1];
+        let req = hyper::Request::post("/signet/api/tx")
+            .body(Full::new(Bytes::from(oversize)))
+            .unwrap();
+        let resp = handle_front(req, dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(
+            resp.headers().get(LOCATION).and_then(|v| v.to_str().ok()),
+            Some("/mutinynet/api/tx")
+        );
+
+        let req = hyper::Request::post("/nonexistent")
+            .body(Full::new(Bytes::from(vec![0u8; MAX_BODY_SIZE + 1])))
+            .unwrap();
+        let resp = handle_front(req, dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "must not hit a backend");
+    }
+
+    #[tokio::test]
+    async fn authority_is_forwarded_as_host_for_h2_and_h3_nip98() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("mainnet.http.sock");
+        let last_host = Arc::new(Mutex::new(String::new()));
+        let host_slot = Arc::clone(&last_host);
+        tokio::spawn(async move {
+            let listener = UnixListener::bind(&socket).unwrap();
+            let (st, _) = listener.accept().await.unwrap();
+            let io = TokioIo::new(st);
+            let svc = service_fn(move |req: hyper::Request<hyper::body::Incoming>| {
+                let host_slot = Arc::clone(&host_slot);
+                async move {
+                    let host = req
+                        .headers()
+                        .get(HOST)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string();
+                    *host_slot.lock().unwrap() = host;
+                    Ok::<_, Infallible>(hyper::Response::new(Empty::<Bytes>::new()))
+                }
+            });
+            let _ = http1::Builder::new().serve_connection(io, svc).await;
+        });
+        wait_for_socket(&dir.path().join("mainnet.http.sock")).await;
+        let req = hyper::Request::get("https://splora.surmount.systems/api/tx/x")
+            .body(Empty::<Bytes>::new())
+            .unwrap();
+        assert!(req.headers().get(HOST).is_none());
+        let resp = handle_front(req, dir.path()).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(
+            last_host.lock().unwrap().as_str(),
+            "splora.surmount.systems"
+        );
     }
 }

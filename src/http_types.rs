@@ -11,6 +11,8 @@ use hyper_util::rt::TokioTimer;
 
 /// Cap for incoming request bodies (REST, queue unix, TLS front, HTTP/3).
 pub const MAX_BODY_SIZE: usize = 1_000_000;
+/// Bound on how long [`collect_request_body`] waits for the stream to finish.
+pub const REQUEST_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Boxed response body used by REST, queue unix, and the TLS front.
 pub type HttpBody = http_body_util::combinators::BoxBody<Bytes, Infallible>;
@@ -24,6 +26,7 @@ pub type HttpResponse = hyper::Response<HttpBody>;
 pub enum CollectRequestBodyError {
     PayloadTooLarge,
     Body,
+    Timeout,
 }
 
 pub fn full_body(data: impl Into<Bytes>) -> HttpBody {
@@ -43,12 +46,25 @@ pub fn payload_too_large_response() -> HttpResponse {
         .unwrap_or_else(|_| hyper::Response::new(full_body("Request body too large")))
 }
 
-/// Collect a request body with a 1_000_000 byte cap.
+/// Collect a request body with a 1_000_000 byte cap and a 30 second wait.
 ///
 /// `Content-Length` over the cap is HTTP 413 with no body poll. Otherwise
-/// [`Limited`] stops the stream at the cap.
+/// [`Limited`] stops the stream at the cap. A pending stream that never
+/// finishes is [`CollectRequestBodyError::Timeout`].
 pub async fn collect_request_body<B>(
     req: hyper::Request<B>,
+) -> Result<Bytes, CollectRequestBodyError>
+where
+    B: hyper::body::Body<Data = Bytes> + Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    collect_request_body_with_timeout(req, REQUEST_BODY_TIMEOUT).await
+}
+
+/// Same collector as [`collect_request_body`] with a caller-chosen wait.
+pub async fn collect_request_body_with_timeout<B>(
+    req: hyper::Request<B>,
+    body_timeout: Duration,
 ) -> Result<Bytes, CollectRequestBodyError>
 where
     B: hyper::body::Body<Data = Bytes> + Send,
@@ -63,15 +79,21 @@ where
     if oversize {
         return Err(CollectRequestBodyError::PayloadTooLarge);
     }
-    match Limited::new(req.into_body(), MAX_BODY_SIZE).collect().await {
-        Ok(collected) => Ok(collected.to_bytes()),
-        Err(e) => {
+    match tokio::time::timeout(
+        body_timeout,
+        Limited::new(req.into_body(), MAX_BODY_SIZE).collect(),
+    )
+    .await
+    {
+        Ok(Ok(collected)) => Ok(collected.to_bytes()),
+        Ok(Err(e)) => {
             if e.downcast_ref::<LengthLimitError>().is_some() {
                 Err(CollectRequestBodyError::PayloadTooLarge)
             } else {
                 Err(CollectRequestBodyError::Body)
             }
         }
+        Err(_) => Err(CollectRequestBodyError::Timeout),
     }
 }
 
@@ -186,5 +208,29 @@ mod tests {
             0,
             "must not read an advertised oversize body"
         );
+    }
+
+    struct PendingBody;
+
+    impl hyper::body::Body for PendingBody {
+        type Data = Bytes;
+        type Error = Infallible;
+
+        fn poll_frame(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    /// Named contract: a body that never yields data returns Timeout.
+    #[tokio::test]
+    async fn collect_request_body_timeout_returns_timeout_error() {
+        let req = hyper::Request::post("/").body(PendingBody).unwrap();
+        let err = collect_request_body_with_timeout(req, Duration::from_millis(50))
+            .await
+            .unwrap_err();
+        assert_eq!(err, CollectRequestBodyError::Timeout);
     }
 }

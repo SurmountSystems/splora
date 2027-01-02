@@ -91,6 +91,26 @@ fn conf_target_from_blocks(blocks: usize) -> Result<u16> {
     u16::try_from(blocks).chain_err(|| format!("confirmation target {} does not fit u16", blocks))
 }
 
+fn checked_header_end(start_height: usize, count: usize) -> Result<usize> {
+    start_height
+        .checked_add(count)
+        .ok_or_else(|| Error::from("start_height overflow"))
+}
+
+fn electrum_http_transaction_get(
+    tx_hash: Result<Txid>,
+    verbose: Result<bool>,
+    lookup: impl FnOnce(&Txid) -> Result<Value>,
+) -> Result<Value> {
+    match (tx_hash, verbose) {
+        (_, Ok(true)) => Err(Error::from(
+            "verbose transactions are currently unsupported",
+        )),
+        (Ok(tx_hash), Ok(false)) => lookup(&tx_hash),
+        (Err(e), _) | (_, Err(e)) => Err(e),
+    }
+}
+
 fn bool_from_value(val: Option<&Value>, name: &str) -> Result<bool> {
     let val = val.chain_err(|| format!("missing {}", name))?;
     let val = val.as_bool().chain_err(|| format!("not a bool {}", name))?;
@@ -330,7 +350,8 @@ impl Connection {
         let start_height = usize_from_value(params.first(), "start_height")?;
         let count = MAX_HEADERS.min(usize_from_value(params.get(1), "count")?);
         let cp_height = usize_from_value_or(params.get(2), "cp_height", 0)?;
-        let heights: Vec<usize> = (start_height..(start_height + count)).collect();
+        let end_height = checked_header_end(start_height, count)?;
+        let heights: Vec<usize> = (start_height..end_height).collect();
         let headers: Vec<String> = heights
             .into_iter()
             .filter_map(|height| {
@@ -350,7 +371,7 @@ impl Connection {
         }
 
         let (branch, root) =
-            get_header_merkle_proof(self.query.chain(), start_height + (count - 1), cp_height)?;
+            get_header_merkle_proof(self.query.chain(), end_height - 1, cp_height)?;
 
         Ok(json!({
             "count": headers.len(),
@@ -1160,17 +1181,17 @@ fn handle_http_jsonrpc_value(query: &Query, value: &Value) -> Value {
                         (Err(e), _) | (_, Err(e)) => Err(e),
                     }
                 }
-                "blockchain.transaction.get" => {
-                    match hash_from_value(params.first())
-                        .map(|hash| Txid::from_byte_array(hash.to_byte_array()))
-                    {
-                        Ok(tx_hash) => query
-                            .lookup_raw_txn(&tx_hash)
+                "blockchain.transaction.get" => electrum_http_transaction_get(
+                    hash_from_value(params.first())
+                        .map(|hash| Txid::from_byte_array(hash.to_byte_array())),
+                    bool_from_value_or(params.get(1), "verbose", false),
+                    |tx_hash| {
+                        query
+                            .lookup_raw_txn(tx_hash)
                             .map(|tx| json!(hex::encode(tx)))
-                            .ok_or_else(|| Error::from("missing transaction")),
-                        Err(e) => Err(e),
-                    }
-                }
+                            .ok_or_else(|| Error::from("missing transaction"))
+                    },
+                ),
                 "mempool.get_fee_histogram" => {
                     Ok(json!(&query.mempool().backlog_stats().fee_histogram))
                 }
@@ -1704,10 +1725,11 @@ impl Read for ConnectionStream {
 #[cfg(test)]
 mod tests {
     use super::{
-        conf_target_from_blocks, electrum_fee_btc_per_kb, electrum_fee_json, electrum_header_hex,
-        electrum_http_estimatefee_json, electrum_http_relayfee_json,
+        JsonRpcV2Error, checked_header_end, conf_target_from_blocks, electrum_fee_btc_per_kb,
+        electrum_fee_json, electrum_header_hex, electrum_http_estimatefee_json,
+        electrum_http_relayfee_json, electrum_http_transaction_get, json_rpc_error,
     };
-    use crate::chain::genesis_hash;
+    use crate::chain::{Txid, genesis_hash};
     use crate::util::HeaderEntry;
 
     fn electrum_server_product_src() -> &'static str {
@@ -1817,5 +1839,65 @@ mod tests {
         {
             let _ = genesis_hash;
         }
+    }
+
+    #[test]
+    fn electrum_headers_height_range_rejects_overflow() {
+        let product = electrum_server_product_src();
+        assert!(
+            product.contains("checked_add")
+                && product.contains("let end_height = checked_header_end(start_height, count)?")
+                && product.contains("(start_height..end_height)")
+                && !product.contains("start_height..(start_height + count)")
+                && !product.contains("start_height + (count - 1)"),
+            "blockchain.block.headers still wraps start_height + count"
+        );
+        assert_eq!(checked_header_end(100, 10).unwrap(), 110);
+        assert!(
+            checked_header_end(usize::MAX, 1).is_err(),
+            "usize::MAX + 1 must be start_height overflow, not wrap"
+        );
+        assert!(
+            checked_header_end(usize::MAX - 5, 10).is_err(),
+            "usize::MAX - 5 + 10 must be start_height overflow, not wrap"
+        );
+    }
+
+    #[test]
+    fn electrum_http_transaction_get_rejects_verbose_true() {
+        let product = electrum_server_product_src();
+        let start = product
+            .find("fn handle_http_jsonrpc_value")
+            .expect("handle_http_jsonrpc_value");
+        let http = &product[start..];
+        let end = http
+            .find("\nfn json_rpc_error")
+            .expect("json_rpc_error follows handle_http_jsonrpc_value");
+        let http = &http[..end];
+        assert!(
+            http.contains("\"blockchain.transaction.get\"")
+                && http.contains("bool_from_value_or(params.get(1), \"verbose\", false)")
+                && (http.contains("verbose transactions are currently unsupported")
+                    || http.contains("electrum_http_transaction_get(")),
+            "HTTP JSON-RPC blockchain.transaction.get must reject verbose (not MethodNotFound)"
+        );
+        #[cfg(not(feature = "liquid"))]
+        let txid = <Txid as bitcoin::hashes::Hash>::from_byte_array([0u8; 32]);
+        #[cfg(feature = "liquid")]
+        let txid = Txid::from_byte_array([0u8; 32]);
+        let err =
+            electrum_http_transaction_get(Ok(txid), Ok(true), |_| unreachable!()).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("verbose transactions are currently unsupported"),
+            "HTTP JSON-RPC verbose transaction.get error message: {err}"
+        );
+        let rpc = json_rpc_error(err, Some(&json!(1)), JsonRpcV2Error::InternalError);
+        assert!(
+            rpc["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("verbose transactions are currently unsupported")
+        );
     }
 }

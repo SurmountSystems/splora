@@ -345,6 +345,22 @@ fn tcp_connect(addr: SocketAddr, signal: &Waiter) -> Result<TcpStream> {
     }
 }
 
+fn validate_daemon_content_length(contents_length: usize, contents_len: usize) -> Result<()> {
+    let expected_length = contents_length.checked_sub(1).ok_or_else(|| {
+        Error::from(ErrorKind::Connection(format!(
+            "empty Content-Length with {} byte body",
+            contents_len
+        )))
+    })?;
+    if expected_length != contents_len {
+        bail!(ErrorKind::Connection(format!(
+            "expected {} bytes, got {}",
+            expected_length, contents_len
+        )));
+    }
+    Ok(())
+}
+
 impl Connection {
     fn new(
         addr: SocketAddr,
@@ -415,14 +431,7 @@ impl Connection {
             .parse()
             .chain_err(|| format!("invalid Content-Length: {:?}", contents_length))?;
 
-        let expected_length = contents_length - 1; // trailing EOL is skipped
-        if expected_length != contents.len() {
-            bail!(ErrorKind::Connection(format!(
-                "expected {} bytes, got {}",
-                expected_length,
-                contents.len()
-            )));
-        }
+        validate_daemon_content_length(contents_length, contents.len())?;
 
         classify_daemon_http_status(&status, contents, &headers)
     }
@@ -1004,6 +1013,14 @@ mod tests {
             }
             other => panic!("expected DaemonUnavailable, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn validate_daemon_content_length_handles_zero_without_underflow() {
+        assert!(super::validate_daemon_content_length(0, 0).is_err());
+        assert!(super::validate_daemon_content_length(1, 0).is_ok());
+        assert!(super::validate_daemon_content_length(5, 4).is_ok());
+        assert!(super::validate_daemon_content_length(5, 3).is_err());
     }
 
     #[test]

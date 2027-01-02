@@ -155,12 +155,21 @@ impl RbfGraph {
     }
 
     fn tree_is_full_rbf(&self, root: &Txid) -> bool {
+        self.tree_is_full_rbf_bounded(root, 0)
+    }
+
+    fn tree_is_full_rbf_bounded(&self, root: &Txid, depth: u32) -> bool {
+        const MAX_DEPTH: u32 = 1024;
+        if depth > MAX_DEPTH {
+            return false;
+        }
         if self.tx(root).is_some_and(|tx| tx.full_rbf) {
             return true;
         }
         self.replaces(root).is_some_and(|children| {
             children.iter().any(|child| {
-                self.tx(child).is_some_and(|tx| !tx.rbf) || self.tree_is_full_rbf(child)
+                self.tx(child).is_some_and(|tx| !tx.rbf)
+                    || self.tree_is_full_rbf_bounded(child, depth + 1)
             })
         })
     }
@@ -1058,5 +1067,107 @@ mod tests {
         let mut q = VecDeque::new();
         push_front_capped(&mut q, 0, 1);
         assert!(q.is_empty());
+    }
+
+    #[test]
+    fn rbf_graph_tree_is_full_rbf_terminates_on_cycle() {
+        use super::{RbfGraph, RbfTxInfo};
+        use crate::chain::Txid;
+        use std::str::FromStr;
+
+        let a = Txid::from_str(&"1".repeat(64)).unwrap();
+        let b = Txid::from_str(&"2".repeat(64)).unwrap();
+        let mut graph = RbfGraph::new();
+        let mk = |txid| RbfTxInfo {
+            txid,
+            fee: 1000,
+            vsize: 140.0,
+            value: 50_000,
+            rate: 7.0,
+            time: 1,
+            rbf: true,
+            full_rbf: false,
+            mined: false,
+        };
+        graph.infos.insert(a, mk(a));
+        graph.infos.insert(b, mk(b));
+        graph.replaces.insert(a, vec![b]);
+        graph.replaces.insert(b, vec![a]);
+        assert!(!graph.tree_is_full_rbf(&a));
+    }
+
+    #[test]
+    fn rbf_graph_tree_is_full_rbf_stops_at_depth_1024() {
+        use super::{RbfGraph, RbfTxInfo};
+        use crate::chain::Txid;
+        use std::str::FromStr;
+
+        fn mk(txid: Txid) -> RbfTxInfo {
+            RbfTxInfo {
+                txid,
+                fee: 1000,
+                vsize: 140.0,
+                value: 50_000,
+                rate: 7.0,
+                time: 1,
+                rbf: true,
+                full_rbf: false,
+                mined: false,
+            }
+        }
+
+        fn txid_n(n: u32) -> Txid {
+            Txid::from_str(&format!("{n:064x}")).expect("txid hex")
+        }
+
+        let mut graph = RbfGraph::new();
+        for n in 0..=1025 {
+            let id = txid_n(n);
+            graph.infos.insert(id, mk(id));
+        }
+        for n in 0..1025 {
+            graph.replaces.insert(txid_n(n), vec![txid_n(n + 1)]);
+        }
+        let root = txid_n(0);
+        assert!(!graph.tree_is_full_rbf_bounded(&root, 1025));
+        assert!(!graph.tree_is_full_rbf(&root));
+    }
+
+    #[test]
+    fn rbf_graph_tree_is_full_rbf_misses_full_rbf_past_depth_1024() {
+        use super::{RbfGraph, RbfTxInfo};
+        use crate::chain::Txid;
+        use std::str::FromStr;
+
+        fn mk(txid: Txid, full_rbf: bool) -> RbfTxInfo {
+            RbfTxInfo {
+                txid,
+                fee: 1000,
+                vsize: 140.0,
+                value: 50_000,
+                rate: 7.0,
+                time: 1,
+                rbf: true,
+                full_rbf,
+                mined: false,
+            }
+        }
+
+        fn txid_n(n: u32) -> Txid {
+            Txid::from_str(&format!("{n:064x}")).expect("txid hex")
+        }
+
+        let mut graph = RbfGraph::new();
+        for n in 0..=1025 {
+            let id = txid_n(n);
+            graph.infos.insert(id, mk(id, n == 1025));
+        }
+        for n in 0..1025 {
+            graph.replaces.insert(txid_n(n), vec![txid_n(n + 1)]);
+        }
+        let root = txid_n(0);
+        assert!(!graph.tree_is_full_rbf(&root));
+        assert!(graph.tree_is_full_rbf(&txid_n(1)));
+        assert!(graph.tx(&txid_n(1025)).is_some_and(|tx| tx.full_rbf));
     }
 }

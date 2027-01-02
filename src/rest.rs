@@ -7,8 +7,8 @@ use crate::chain::{
 use crate::config::{BITCOIND_SUBVER, Config, VERSION_STRING};
 use crate::errors;
 use crate::http_types::{
-    CollectRequestBodyError, HttpRequest, HttpResponse, collect_request_body, empty_body,
-    full_body, http1_builder_with_header_read_timeout, payload_too_large_response,
+    CollectRequestBodyError, HttpRequest, HttpResponse, collect_request_body_with_timeout,
+    empty_body, full_body, http1_builder_with_header_read_timeout, payload_too_large_response,
 };
 use crate::metrics::Metrics;
 use crate::mwck::{ClientState, MwckHub};
@@ -46,13 +46,12 @@ use hyper::{
     header::{self, HeaderValue},
 };
 use hyper_util::rt::TokioIo;
-use prometheus::{HistogramOpts, HistogramVec};
+use prometheus::{HistogramOpts, HistogramTimer, HistogramVec};
 use rayon::iter::ParallelIterator;
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use tokio::sync::watch;
-use tokio::time::timeout;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
@@ -640,14 +639,25 @@ impl From<SpendingInput> for SpendingValue {
     }
 }
 
-fn ttl_by_depth(height: Option<usize>, query: &Query) -> u32 {
+fn ttl_for_heights(best_height: usize, height: Option<usize>) -> u32 {
     height.map_or(TTL_SHORT, |height| {
-        if query.chain().best_height() - height >= CONF_FINAL {
+        if best_height.saturating_sub(height) >= CONF_FINAL {
             TTL_LONG
         } else {
             TTL_SHORT
         }
     })
+}
+
+fn ttl_by_depth(height: Option<usize>, query: &Query) -> u32 {
+    ttl_for_heights(query.chain().best_height(), height)
+}
+
+#[cfg(feature = "liquid")]
+fn liquid_decimal_supply_scale(precision: u8) -> Result<u32, HttpError> {
+    10u32
+        .checked_pow(u32::from(precision))
+        .ok_or_else(|| HttpError::from("Asset precision is too large".to_string()))
 }
 
 enum TxidLocation {
@@ -769,7 +779,7 @@ pub fn reconstruct_absolute_url(
     format!("{}://{}{}", proto, host, path)
 }
 
-fn reconstruct_from_req(req: &HttpRequest) -> String {
+fn reconstruct_from_req<B>(req: &hyper::Request<B>) -> String {
     let proto = req
         .headers()
         .get("x-forwarded-proto")
@@ -835,12 +845,24 @@ fn unauthorized_response(err: &AuthError) -> HttpResponse {
         .unwrap()
 }
 
+fn cors_origin_header(origins: &str) -> Option<HeaderValue> {
+    match origins.parse() {
+        Ok(value) => Some(value),
+        Err(_) => {
+            warn!("ignoring invalid --cors header value: {}", origins);
+            None
+        }
+    }
+}
+
 fn apply_common_headers(resp: &mut HttpResponse, config: &Config) {
     resp.headers_mut()
         .insert("X-Powered-By", HeaderValue::from_static(&VERSION_STRING));
-    if let Some(ref origins) = config.cors {
+    if let Some(ref origins) = config.cors
+        && let Some(value) = cors_origin_header(origins)
+    {
         resp.headers_mut()
-            .insert("Access-Control-Allow-Origin", origins.parse().unwrap());
+            .insert("Access-Control-Allow-Origin", value);
     }
     if let Some(subver) = BITCOIND_SUBVER.get() {
         resp.headers_mut()
@@ -848,7 +870,7 @@ fn apply_common_headers(resp: &mut HttpResponse, config: &Config) {
     }
 }
 
-fn is_websocket_upgrade(req: &HttpRequest) -> bool {
+fn is_websocket_upgrade<B>(req: &hyper::Request<B>) -> bool {
     let upgrade = req
         .headers()
         .get(header::UPGRADE)
@@ -864,7 +886,7 @@ fn is_websocket_upgrade(req: &HttpRequest) -> bool {
     upgrade && conn
 }
 
-fn auth_header_from(req: &HttpRequest) -> Option<String> {
+fn auth_header_from<B>(req: &hyper::Request<B>) -> Option<String> {
     req.headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -891,8 +913,8 @@ pub fn mwck_upgrade_http_status(
     }
 }
 
-async fn handle_mwck_upgrade(
-    req: HttpRequest,
+async fn handle_mwck_upgrade<B>(
+    req: hyper::Request<B>,
     allow: Arc<Allowlist>,
     hub: Arc<MwckHub>,
     public_health: bool,
@@ -1040,36 +1062,61 @@ async fn run_mwck_socket(
     let _ = sink.send(WsMessage::Close(None)).await;
 }
 
-/// Timeout plus bounded collect used by [`handle_one_rest_request`].
+fn request_timeout_response() -> HttpResponse {
+    Response::builder()
+        .status(StatusCode::REQUEST_TIMEOUT)
+        .header("Content-Type", "text/plain")
+        .body(full_body("Request timeout"))
+        .unwrap()
+}
+
+fn rest_collect_body_error_response(
+    mut resp: HttpResponse,
+    config: &Config,
+    timer: HistogramTimer,
+) -> HttpResponse {
+    apply_common_headers(&mut resp, config);
+    timer.observe_duration();
+    resp
+}
+
+fn rest_response_for_collect_error(err: CollectRequestBodyError) -> HttpResponse {
+    match err {
+        CollectRequestBodyError::PayloadTooLarge => payload_too_large_response(),
+        CollectRequestBodyError::Timeout => request_timeout_response(),
+        CollectRequestBodyError::Body => Response::builder()
+            .status(StatusCode::BAD_REQUEST)
+            .header("Content-Type", "text/plain")
+            .body(full_body("bad body"))
+            .unwrap(),
+    }
+}
+
+/// Bounded collect used by [`handle_one_rest_request`].
+/// [`collect_request_body_with_timeout`] applies Limited, Content-Length
+/// fast-fail, and [`REQUEST_BODY_TIMEOUT`].
 async fn collect_one_rest_request_body<B>(req: hyper::Request<B>) -> Result<Bytes, HttpResponse>
 where
     B: hyper::body::Body<Data = Bytes> + Send,
     B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    match timeout(REQUEST_BODY_TIMEOUT, collect_request_body(req)).await {
-        Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(CollectRequestBodyError::PayloadTooLarge)) => Err(payload_too_large_response()),
-        Ok(Err(CollectRequestBodyError::Body)) => Err(Response::builder()
-            .status(StatusCode::BAD_REQUEST)
-            .header("Content-Type", "text/plain")
-            .body(full_body("bad body"))
-            .unwrap()),
-        Err(_) => Err(Response::builder()
-            .status(StatusCode::REQUEST_TIMEOUT)
-            .header("Content-Type", "text/plain")
-            .body(full_body("Request timeout"))
-            .unwrap()),
-    }
+    collect_request_body_with_timeout(req, REQUEST_BODY_TIMEOUT)
+        .await
+        .map_err(rest_response_for_collect_error)
 }
 
-async fn handle_one_rest_request(
-    req: HttpRequest,
-    query: Arc<Query>,
+async fn handle_one_rest_request<B>(
+    req: hyper::Request<B>,
+    query: Option<Arc<Query>>,
     config: Arc<Config>,
     allow: Arc<Allowlist>,
     hub: Arc<MwckHub>,
     metric: HistogramVec,
-) -> Result<HttpResponse, hyper::Error> {
+) -> Result<HttpResponse, hyper::Error>
+where
+    B: hyper::body::Body<Data = Bytes> + Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     let timer = metric.with_label_values(&["all_methods"]).start_timer();
     if req.uri().path() == "/api/v1/ws" {
         let mut resp = handle_mwck_upgrade(req, allow, hub, config.public_health).await;
@@ -1084,7 +1131,9 @@ async fn handle_one_rest_request(
     let uri = req.uri().clone();
     let body = match collect_one_rest_request_body(req).await {
         Ok(bytes) => bytes,
-        Err(resp) => return Ok(resp),
+        Err(resp) => {
+            return Ok(rest_collect_body_error_response(resp, &config, timer));
+        }
     };
 
     if let Err(e) = http_ws_auth_gate(
@@ -1105,6 +1154,7 @@ async fn handle_one_rest_request(
         return Ok(resp);
     }
 
+    let query = query.expect("REST Query is required after the request body is collected");
     let mut resp =
         tokio::task::block_in_place(|| handle_request(method, uri, body, &query, &config))
             .unwrap_or_else(|err| {
@@ -1148,7 +1198,9 @@ fn spawn_rest_http1<IO>(
                 let allow = Arc::clone(&allow);
                 let hub = Arc::clone(&hub);
                 let metric = metric.clone();
-                async move { handle_one_rest_request(req, query, config, allow, hub, metric).await }
+                async move {
+                    handle_one_rest_request(req, Some(query), config, allow, hub, metric).await
+                }
             }),
         )
         .with_upgrades();
@@ -1213,8 +1265,9 @@ async fn run_server(
                                 );
                             }
                             Err(e) => {
-                                eprintln!("server error: {}", e);
-                                break;
+                                warn!("REST TCP accept error (retrying): {}", e);
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                                continue;
                             }
                         }
                     }
@@ -1250,8 +1303,9 @@ async fn run_server(
                                 );
                             }
                             Err(e) => {
-                                eprintln!("server error: {}", e);
-                                break;
+                                warn!("REST unix accept error (retrying): {}", e);
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                                continue;
                             }
                         }
                     }
@@ -2578,7 +2632,8 @@ fn handle_request(
             let precision = asset_entry.precision();
 
             if param == Some(&"decimal") && precision > 0 {
-                let supply_dec = supply as f64 / 10u32.pow(precision.into()) as f64;
+                let scale = liquid_decimal_supply_scale(precision)?;
+                let supply_dec = supply as f64 / scale as f64;
                 http_message(StatusCode::OK, supply_dec.to_string(), TTL_SHORT)
             } else {
                 http_message(StatusCode::OK, supply.to_string(), TTL_SHORT)
@@ -3881,5 +3936,262 @@ mod tests {
             super::REQUEST_BODY_TIMEOUT,
             std::time::Duration::from_secs(30)
         );
+    }
+
+    fn rest_test_config() -> crate::config::Config {
+        #[cfg(not(feature = "liquid"))]
+        let args = [
+            "splora",
+            "--daemon-dir",
+            "/tmp/splora-rest-pr02-daemon",
+            "--db-dir",
+            "/tmp/splora-rest-pr02-db",
+        ];
+        #[cfg(feature = "liquid")]
+        let args = [
+            "splora",
+            "--daemon-dir",
+            "/tmp/splora-rest-pr02-daemon",
+            "--db-dir",
+            "/tmp/splora-rest-pr02-db",
+            "--network",
+            "liquid",
+        ];
+        let m = crate::config::Config::indexer_clap_app()
+            .try_get_matches_from(args)
+            .expect("test config clap");
+        crate::config::Config::from_matches(&m, false)
+    }
+
+    /// Named contract: reorgs where the tx height is above the tip must not
+    /// underflow. CONF_FINAL is 10.
+    #[test]
+    fn ttl_for_heights_does_not_underflow_on_reorg() {
+        assert_eq!(super::CONF_FINAL, 10);
+        assert_eq!(super::ttl_for_heights(100, Some(105)), super::TTL_SHORT);
+        assert_eq!(super::ttl_for_heights(100, Some(91)), super::TTL_SHORT);
+        assert_eq!(super::ttl_for_heights(100, Some(90)), super::TTL_LONG);
+        assert_eq!(super::ttl_for_heights(100, None), super::TTL_SHORT);
+    }
+
+    /// Named contract: Liquid decimal supply uses checked 10u32.pow. Precision
+    /// 10 and above is an HttpError, not a panic.
+    #[cfg(feature = "liquid")]
+    #[test]
+    fn liquid_decimal_supply_checked_pow_rejects_precision_ge_10() {
+        assert!(10u32.checked_pow(10).is_none());
+        let err = super::liquid_decimal_supply_scale(10).expect_err("precision 10 overflows u32");
+        assert_eq!(err.0, StatusCode::BAD_REQUEST);
+        assert!(super::liquid_decimal_supply_scale(9).is_ok());
+        let src = include_str!("rest.rs");
+        let product = src
+            .split("#[cfg(test)]\nmod tests {")
+            .next()
+            .expect("product source before tests module");
+        assert!(
+            product.contains("checked_pow"),
+            "liquid decimal supply must use checked exponentiation"
+        );
+        let unbounded = format!("{}{}", "10u32", ".pow(");
+        assert!(
+            !product.contains(&unbounded),
+            "liquid decimal supply must not call unbounded u32 exponentiation"
+        );
+    }
+
+    /// Named contract: an invalid --cors value is ignored. X-Powered-By stays.
+    #[test]
+    fn apply_common_headers_ignores_invalid_cors() {
+        assert!(super::cors_origin_header("\n").is_none());
+        let star = super::cors_origin_header("*").expect("star origin is a valid header");
+        assert_eq!(star, "*");
+
+        let mut config = rest_test_config();
+        config.cors = Some("\n".to_string());
+        let mut resp = hyper::Response::builder()
+            .status(StatusCode::OK)
+            .body(crate::http_types::empty_body())
+            .unwrap();
+        super::apply_common_headers(&mut resp, &config);
+        assert_eq!(
+            resp.headers()
+                .get("X-Powered-By")
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::config::VERSION_STRING.as_str())
+        );
+        assert!(resp.headers().get("Access-Control-Allow-Origin").is_none());
+    }
+
+    /// Named contract: REST 413 and 408 collect errors get common headers and
+    /// a duration sample. payload_too_large_response alone has no X-Powered-By.
+    #[tokio::test]
+    async fn rest_413_and_408_apply_common_headers_and_duration() {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicUsize;
+
+        use crate::http_types::{CountingBody, MAX_BODY_SIZE};
+        use prometheus::{HistogramOpts, HistogramVec};
+
+        let raw_413 = crate::http_types::payload_too_large_response();
+        assert_eq!(raw_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(
+            raw_413.headers().get("X-Powered-By").is_none(),
+            "raw 413 from payload_too_large_response must not already set X-Powered-By"
+        );
+
+        let polled = Arc::new(AtomicUsize::new(0));
+        let body = CountingBody::chunks(&[MAX_BODY_SIZE, 1, 1024], Arc::clone(&polled));
+        let req = hyper::Request::post("/tx").body(body).unwrap();
+        let collected_413 = super::collect_one_rest_request_body(req)
+            .await
+            .expect_err("oversize REST body must be 413");
+        assert_eq!(collected_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+        let config = rest_test_config();
+        let metric = HistogramVec::new(
+            HistogramOpts::new(
+                "splora_rest_collect_error_headers",
+                "REST collect-error header test",
+            ),
+            &["method"],
+        )
+        .unwrap();
+        let hist_413 = metric.with_label_values(&["all_methods"]);
+        assert_eq!(hist_413.get_sample_count(), 0);
+        let resp_413 =
+            super::rest_collect_body_error_response(collected_413, &config, hist_413.start_timer());
+        assert_eq!(resp_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            resp_413
+                .headers()
+                .get("X-Powered-By")
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::config::VERSION_STRING.as_str())
+        );
+        assert_eq!(hist_413.get_sample_count(), 1);
+
+        let raw_408 = super::rest_response_for_collect_error(
+            crate::http_types::CollectRequestBodyError::Timeout,
+        );
+        assert_eq!(raw_408.status(), StatusCode::REQUEST_TIMEOUT);
+        assert!(
+            raw_408.headers().get("X-Powered-By").is_none(),
+            "raw 408 must not already set X-Powered-By"
+        );
+        let hist_408 = metric.with_label_values(&["timeout"]);
+        assert_eq!(hist_408.get_sample_count(), 0);
+        let resp_408 =
+            super::rest_collect_body_error_response(raw_408, &config, hist_408.start_timer());
+        assert_eq!(resp_408.status(), StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(
+            resp_408
+                .headers()
+                .get("X-Powered-By")
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::config::VERSION_STRING.as_str())
+        );
+        let text = http_body_util::BodyExt::collect(resp_408.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
+        assert_eq!(&text[..], b"Request timeout");
+        assert_eq!(hist_408.get_sample_count(), 1);
+    }
+
+    /// Named contract: [`super::handle_one_rest_request`] applies common
+    /// headers and a duration sample on REST 413 and 408. The helper-only
+    /// test does not call this path. tokio in this crate has no test-util,
+    /// so this waits the real [`super::REQUEST_BODY_TIMEOUT`] for 408.
+    #[tokio::test]
+    async fn handle_one_rest_request_413_and_408_apply_common_headers_and_duration() {
+        use std::convert::Infallible;
+        use std::pin::Pin;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::task::{Context, Poll};
+
+        use crate::auth::Allowlist;
+        use crate::http_types::{CountingBody, MAX_BODY_SIZE};
+        use crate::mwck::MwckHub;
+        use http_body_util::BodyExt;
+        use prometheus::{HistogramOpts, HistogramVec};
+
+        struct PendingBody;
+
+        impl hyper::body::Body for PendingBody {
+            type Data = bytes::Bytes;
+            type Error = Infallible;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
+                Poll::Pending
+            }
+        }
+
+        let config = Arc::new(rest_test_config());
+        let allow = Allowlist::deny_all();
+        let hub = MwckHub::handshake_fixture();
+        let metric = HistogramVec::new(
+            HistogramOpts::new(
+                "splora_rest_handle_one_collect_error_headers",
+                "handle_one_rest_request collect-error header test",
+            ),
+            &["method"],
+        )
+        .unwrap();
+        let hist = metric.with_label_values(&["all_methods"]);
+        assert_eq!(hist.get_sample_count(), 0);
+
+        let polled = Arc::new(AtomicUsize::new(0));
+        let body = CountingBody::chunks(&[MAX_BODY_SIZE, 1, 1024], Arc::clone(&polled));
+        let req_413 = hyper::Request::post("/tx").body(body).unwrap();
+        let resp_413 = super::handle_one_rest_request(
+            req_413,
+            None,
+            Arc::clone(&config),
+            Arc::clone(&allow),
+            Arc::clone(&hub),
+            metric.clone(),
+        )
+        .await
+        .expect("413 is an HTTP response, not a hyper error");
+        assert_eq!(resp_413.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            resp_413
+                .headers()
+                .get("X-Powered-By")
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::config::VERSION_STRING.as_str())
+        );
+        let text_413 = resp_413.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&text_413[..], b"Request body too large");
+        let n = polled.load(Ordering::SeqCst);
+        assert!(
+            n <= MAX_BODY_SIZE + 1,
+            "polled bytes must stay at the cap, polled {n}"
+        );
+        assert_eq!(hist.get_sample_count(), 1);
+
+        let req_408 = hyper::Request::post("/tx").body(PendingBody).unwrap();
+        let resp_408 = tokio::time::timeout(
+            super::REQUEST_BODY_TIMEOUT + std::time::Duration::from_secs(5),
+            super::handle_one_rest_request(req_408, None, config, allow, hub, metric),
+        )
+        .await
+        .expect("408 must arrive within REQUEST_BODY_TIMEOUT plus slack")
+        .expect("408 is an HTTP response, not a hyper error");
+        assert_eq!(resp_408.status(), StatusCode::REQUEST_TIMEOUT);
+        assert_eq!(
+            resp_408
+                .headers()
+                .get("X-Powered-By")
+                .and_then(|v| v.to_str().ok()),
+            Some(crate::config::VERSION_STRING.as_str())
+        );
+        let text_408 = resp_408.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&text_408[..], b"Request timeout");
+        assert_eq!(hist.get_sample_count(), 2);
     }
 }

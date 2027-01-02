@@ -713,6 +713,9 @@ where
         Err(CollectRequestBodyError::PayloadTooLarge) => {
             return hyper_json_status(413, "Request body too large");
         }
+        Err(CollectRequestBodyError::Timeout) => {
+            return hyper_json_status(408, "Request timeout");
+        }
         Err(CollectRequestBodyError::Body) => return hyper_json_status(400, "bad body"),
     };
     let body = match std::str::from_utf8(&body) {
