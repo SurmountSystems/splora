@@ -1,6 +1,7 @@
 use crate::stderr_log;
 use clap::{Arg, ArgAction, Command};
 use dirs::home_dir;
+use std::fmt;
 use std::fs;
 use std::net::SocketAddr;
 use std::net::ToSocketAddrs;
@@ -60,7 +61,7 @@ pub const XBT_ELECTRUM_PORT: u16 = 50006;
 #[cfg(not(feature = "liquid"))]
 pub const XBT_MONITORING_PORT: u16 = 6224;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     // See below for the documentation of each field:
     pub log: stderr_log::StdErrLog,
@@ -137,6 +138,95 @@ pub struct Config {
     pub electrum_announce: bool,
     #[cfg(feature = "electrum-discovery")]
     pub tor_proxy: Option<std::net::SocketAddr>,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut s = f.debug_struct("Config");
+        s.field("log", &self.log)
+            .field("network_type", &self.network_type)
+            .field("magic", &self.magic)
+            .field("db_path", &self.db_path)
+            .field("daemon_dir", &self.daemon_dir)
+            .field("blocks_dir", &self.blocks_dir)
+            .field("daemon_rpc_addr", &self.daemon_rpc_addr)
+            .field("cookie", &self.cookie.as_ref().map(|_| "<redacted>"))
+            .field("cookie_file", &self.cookie_file)
+            .field("electrum_rpc_addr", &self.electrum_rpc_addr)
+            .field("http_addr", &self.http_addr)
+            .field("http_socket_file", &self.http_socket_file)
+            .field("rpc_socket_file", &self.rpc_socket_file)
+            .field("monitoring_addr", &self.monitoring_addr)
+            .field("jsonrpc_import", &self.jsonrpc_import)
+            .field("light_mode", &self.light_mode)
+            .field("main_loop_delay", &self.main_loop_delay)
+            .field("address_search", &self.address_search)
+            .field("index_unspendables", &self.index_unspendables)
+            .field("enable_mining_rest", &self.enable_mining_rest)
+            .field("prices_url", &self.prices_url)
+            .field("lnd_rest_url", &self.lnd_rest_url)
+            .field("lnd_macaroon_path", &self.lnd_macaroon_path)
+            .field("lnd_tls_cert_path", &self.lnd_tls_cert_path)
+            .field("db_block_cache_mb", &self.db_block_cache_mb)
+            .field("db_parallelism", &self.db_parallelism)
+            .field("cors", &self.cors)
+            .field("precache_scripts", &self.precache_scripts)
+            .field("precache_threads", &self.precache_threads)
+            .field("utxos_limit", &self.utxos_limit)
+            .field("electrum_txs_limit", &self.electrum_txs_limit)
+            .field("electrum_banner", &self.electrum_banner)
+            .field("mempool_backlog_stats_ttl", &self.mempool_backlog_stats_ttl)
+            .field("mempool_recent_txs_size", &self.mempool_recent_txs_size)
+            .field("rest_default_block_limit", &self.rest_default_block_limit)
+            .field(
+                "rest_default_chain_txs_per_page",
+                &self.rest_default_chain_txs_per_page,
+            )
+            .field(
+                "rest_default_max_mempool_txs",
+                &self.rest_default_max_mempool_txs,
+            )
+            .field(
+                "rest_default_max_address_summary_txs",
+                &self.rest_default_max_address_summary_txs,
+            )
+            .field(
+                "rest_max_mempool_page_size",
+                &self.rest_max_mempool_page_size,
+            )
+            .field(
+                "rest_max_mempool_txid_page_size",
+                &self.rest_max_mempool_txid_page_size,
+            )
+            .field("electrum_max_line_size", &self.electrum_max_line_size)
+            .field(
+                "electrum_max_subscriptions",
+                &self.electrum_max_subscriptions,
+            )
+            .field("electrum_max_clients", &self.electrum_max_clients)
+            .field("electrum_idle_timeout", &self.electrum_idle_timeout)
+            .field("electrum_haproxy_depth", &self.electrum_haproxy_depth)
+            .field(
+                "electrum_connections_per_client",
+                &self.electrum_connections_per_client,
+            )
+            .field("electrum_public_hosts", &self.electrum_public_hosts)
+            .field("allow_npubs_file", &self.allow_npubs_file)
+            .field(
+                "postgres_url",
+                &self.postgres_url.as_ref().map(|_| "<redacted>"),
+            )
+            .field("migrate_allow_npubs", &self.migrate_allow_npubs)
+            .field("migrate_queue_file", &self.migrate_queue_file)
+            .field("public_health", &self.public_health);
+        #[cfg(feature = "liquid")]
+        s.field("parent_network", &self.parent_network)
+            .field("asset_db_path", &self.asset_db_path);
+        #[cfg(feature = "electrum-discovery")]
+        s.field("electrum_announce", &self.electrum_announce)
+            .field("tor_proxy", &self.tor_proxy);
+        s.finish()
+    }
 }
 
 fn clap_opt<'a>(m: &'a clap::ArgMatches, id: &str) -> Option<&'a str> {
@@ -723,7 +813,7 @@ Electrum does not bind raw TCP; use --rpc-socket-file or POST /electrum.",
         let electrum_public_hosts: Option<crate::electrum::ServerHosts> = None;
 
         let mut log = stderr_log::new();
-        log.verbosity(m.get_count("verbosity") as usize);
+        log.verbosity(usize::from(m.get_count("verbosity")));
         log.timestamp(if m.get_flag("timestamp") {
             stderr_log::Timestamp::Millisecond
         } else {
@@ -2132,6 +2222,117 @@ mod tests {
         assert!(
             !aarch64_body.contains("-march=x86-64"),
             "aarch64-linux must not receive -march=x86-64"
+        );
+    }
+
+    fn debug_redact_test_config() -> super::Config {
+        super::Config {
+            log: crate::stderr_log::new(),
+            #[cfg(not(feature = "liquid"))]
+            network_type: crate::chain::Network::Regtest,
+            #[cfg(feature = "liquid")]
+            network_type: crate::chain::Network::LiquidRegtest,
+            magic: None,
+            db_path: std::path::PathBuf::from("/tmp/db"),
+            daemon_dir: std::path::PathBuf::from("/tmp/daemon"),
+            blocks_dir: std::path::PathBuf::from("/tmp/blocks"),
+            daemon_rpc_addr: "127.0.0.1:18443".parse().unwrap(),
+            cookie: None,
+            cookie_file: None,
+            electrum_rpc_addr: "127.0.0.1:50001".parse().unwrap(),
+            http_addr: "127.0.0.1:3000".parse().unwrap(),
+            http_socket_file: None,
+            rpc_socket_file: None,
+            monitoring_addr: "127.0.0.1:4224".parse().unwrap(),
+            jsonrpc_import: false,
+            light_mode: false,
+            main_loop_delay: 500,
+            address_search: false,
+            index_unspendables: false,
+            enable_mining_rest: false,
+            prices_url: None,
+            lnd_rest_url: None,
+            lnd_macaroon_path: None,
+            lnd_tls_cert_path: None,
+            db_block_cache_mb: 24,
+            db_parallelism: 2,
+            cors: None,
+            precache_scripts: None,
+            precache_threads: 1,
+            utxos_limit: 500,
+            electrum_txs_limit: 500,
+            electrum_banner: String::new(),
+            mempool_backlog_stats_ttl: 10,
+            mempool_recent_txs_size: 10,
+            rest_default_block_limit: 10,
+            rest_default_chain_txs_per_page: 25,
+            rest_default_max_mempool_txs: 50,
+            rest_default_max_address_summary_txs: 5000,
+            rest_max_mempool_page_size: 1000,
+            rest_max_mempool_txid_page_size: 10000,
+            electrum_max_line_size: 65536,
+            electrum_max_subscriptions: 100,
+            electrum_max_clients: 100,
+            electrum_idle_timeout: 60,
+            electrum_haproxy_depth: 0,
+            electrum_connections_per_client: 1,
+            electrum_public_hosts: None,
+            allow_npubs_file: None,
+            postgres_url: None,
+            migrate_allow_npubs: None,
+            migrate_queue_file: None,
+            public_health: false,
+            #[cfg(feature = "liquid")]
+            parent_network: bitcoin::Network::Regtest,
+            #[cfg(feature = "liquid")]
+            asset_db_path: None,
+            #[cfg(feature = "electrum-discovery")]
+            electrum_announce: false,
+            #[cfg(feature = "electrum-discovery")]
+            tor_proxy: None,
+        }
+    }
+
+    /// Named contract: Config Debug redacts cookie credentials.
+    #[test]
+    fn config_debug_redacts_cookie_credentials() {
+        let mut cfg = debug_redact_test_config();
+        cfg.cookie = Some("rpcuser:supersecretpassword".to_string());
+        let rendered = format!("{cfg:?}");
+        assert!(
+            rendered.contains("\"<redacted>\""),
+            "cookie Debug must contain quoted <redacted>, got {rendered}"
+        );
+        assert!(
+            !rendered.contains("supersecretpassword"),
+            "cookie Debug must not leak the password, got {rendered}"
+        );
+        cfg.cookie = None;
+        assert!(
+            format!("{cfg:?}").contains("cookie: None"),
+            "None cookie must print cookie: None"
+        );
+    }
+
+    /// Named contract: Config Debug redacts postgres_url. cookie stays None
+    /// so the two secrets are distinct.
+    #[test]
+    fn config_debug_redacts_postgres_url() {
+        let mut cfg = debug_redact_test_config();
+        cfg.cookie = None;
+        cfg.postgres_url = Some("postgres://user:secret@127.0.0.1/splora".to_string());
+        let rendered = format!("{cfg:?}");
+        assert!(
+            rendered.contains("\"<redacted>\""),
+            "postgres_url Debug must contain quoted <redacted>, got {rendered}"
+        );
+        assert!(
+            !rendered.contains("secret@"),
+            "postgres_url Debug must not leak secret@, got {rendered}"
+        );
+        assert!(
+            !rendered.contains("postgres://user:secret@127.0.0.1/splora"),
+            "postgres_url Debug must not leak the raw URL, got {rendered}"
         );
     }
 }

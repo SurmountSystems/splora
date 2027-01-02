@@ -345,6 +345,22 @@ fn tcp_connect(addr: SocketAddr, signal: &Waiter) -> Result<TcpStream> {
     }
 }
 
+fn validate_daemon_content_length(contents_length: usize, contents_len: usize) -> Result<()> {
+    let expected_length = contents_length.checked_sub(1).ok_or_else(|| {
+        Error::from(ErrorKind::Connection(format!(
+            "empty Content-Length with {} byte body",
+            contents_len
+        )))
+    })?;
+    if expected_length != contents_len {
+        bail!(ErrorKind::Connection(format!(
+            "expected {} bytes, got {}",
+            expected_length, contents_len
+        )));
+    }
+    Ok(())
+}
+
 impl Connection {
     fn new(
         addr: SocketAddr,
@@ -415,14 +431,7 @@ impl Connection {
             .parse()
             .chain_err(|| format!("invalid Content-Length: {:?}", contents_length))?;
 
-        let expected_length = contents_length - 1; // trailing EOL is skipped
-        if expected_length != contents.len() {
-            bail!(ErrorKind::Connection(format!(
-                "expected {} bytes, got {}",
-                expected_length,
-                contents.len()
-            )));
-        }
+        validate_daemon_content_length(contents_length, contents.len())?;
 
         classify_daemon_http_status(&status, contents, &headers)
     }
@@ -884,11 +893,13 @@ impl Daemon {
 
     fn get_all_headers(&self, tip: &BlockHash) -> Result<Vec<(BlockHeader, Option<[u8; 84]>)>> {
         let info: Value = self.request("getblockheader", json!([tip.to_string()]))?;
-        let tip_height = info
-            .get("height")
-            .expect("missing height")
-            .as_u64()
-            .expect("non-numeric height") as usize;
+        let tip_height = usize::try_from(
+            info.get("height")
+                .expect("missing height")
+                .as_u64()
+                .expect("non-numeric height"),
+        )
+        .chain_err(|| "block height does not fit usize")?;
         let all_heights: Vec<usize> = (0..=tip_height).collect();
         let chunk_size = 100_000;
         let mut result = vec![];
@@ -906,7 +917,9 @@ impl Daemon {
             {
                 blockhash = crate::util::header_hash_with_extra(header, extra.as_ref());
                 if self.network == Network::Xbt {
-                    crate::xbt_header::assert_checkpoint(height as u32, blockhash)
+                    let height_u32 =
+                        u32::try_from(height).chain_err(|| "header height does not fit u32")?;
+                    crate::xbt_header::assert_checkpoint(height_u32, blockhash)
                         .chain_err(|| "XBT header checkpoint")?;
                 }
             }
@@ -1000,6 +1013,14 @@ mod tests {
             }
             other => panic!("expected DaemonUnavailable, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn validate_daemon_content_length_handles_zero_without_underflow() {
+        assert!(super::validate_daemon_content_length(0, 0).is_err());
+        assert!(super::validate_daemon_content_length(1, 0).is_ok());
+        assert!(super::validate_daemon_content_length(5, 4).is_ok());
+        assert!(super::validate_daemon_content_length(5, 3).is_err());
     }
 
     #[test]

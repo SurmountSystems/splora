@@ -4,7 +4,8 @@
 
 use crate::auth::{Allowlist, parse_pubkey_line};
 use crate::http_types::{
-    HttpRequest, HttpResponse, full_body, http1_builder_with_header_read_timeout,
+    CollectRequestBodyError, HttpRequest, HttpResponse, MAX_BODY_SIZE, collect_request_body,
+    full_body, http1_builder_with_header_read_timeout,
 };
 use crate::metadata::MetadataStore;
 use crate::postgres_metadata::PostgresMetadata;
@@ -12,7 +13,7 @@ use clap::{Arg, ArgMatches, Command};
 use serde_derive::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -603,11 +604,27 @@ fn run_store(bind: SocketAddr, store: Arc<QueueStore>) -> Result<(), QueueError>
             let _ = request.respond(json_status(405, "method not allowed"));
             continue;
         }
-        let mut body = String::new();
-        if request.as_reader().read_to_string(&mut body).is_err() {
+        if request.body_length().is_some_and(|n| n > MAX_BODY_SIZE) {
+            let _ = request.respond(json_status(413, "Request body too large"));
+            continue;
+        }
+        let mut limited = request.as_reader().take(MAX_BODY_SIZE as u64 + 1);
+        let mut buf = Vec::new();
+        if limited.read_to_end(&mut buf).is_err() {
             let _ = request.respond(json_status(400, "bad body"));
             continue;
         }
+        if buf.len() > MAX_BODY_SIZE {
+            let _ = request.respond(json_status(413, "Request body too large"));
+            continue;
+        }
+        let body = match String::from_utf8(buf) {
+            Ok(s) => s,
+            Err(_) => {
+                let _ = request.respond(json_status(400, "bad body"));
+                continue;
+            }
+        };
         let parsed: Result<PostBody, _> = serde_json::from_str(&body);
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -682,14 +699,24 @@ async fn serve_unix(socket_path: PathBuf, store: Arc<QueueStore>) -> Result<(), 
     }
 }
 
-async fn handle_unix_http(store: Arc<QueueStore>, req: HttpRequest) -> HttpResponse {
+async fn handle_unix_http<B>(store: Arc<QueueStore>, req: hyper::Request<B>) -> HttpResponse
+where
+    B: hyper::body::Body<Data = bytes::Bytes> + Send,
+    B::Error: Send + Into<Box<dyn std::error::Error + Send + Sync>>,
+{
     if req.method() != hyper::Method::POST {
         return hyper_json_status(405, "method not allowed");
     }
     let ip = unix_client_ip(&req);
-    let body = match http_body_util::BodyExt::collect(req.into_body()).await {
-        Ok(c) => c.to_bytes(),
-        Err(_) => return hyper_json_status(400, "bad body"),
+    let body = match collect_request_body(req).await {
+        Ok(c) => c,
+        Err(CollectRequestBodyError::PayloadTooLarge) => {
+            return hyper_json_status(413, "Request body too large");
+        }
+        Err(CollectRequestBodyError::Timeout) => {
+            return hyper_json_status(408, "Request timeout");
+        }
+        Err(CollectRequestBodyError::Body) => return hyper_json_status(400, "bad body"),
     };
     let body = match std::str::from_utf8(&body) {
         Ok(s) => s,
@@ -1338,5 +1365,27 @@ mod tests {
         assert_eq!(ra.status().as_u16(), 200);
         assert_eq!(rb.status().as_u16(), 200);
         assert_eq!(load_queue(&queue).unwrap().len(), 2);
+    }
+
+    /// Named contract: approval-queue unix POST oversize is HTTP 413 and
+    /// the stream stops at the cap.
+    #[tokio::test]
+    async fn queue_handle_unix_http_oversized_body_returns_413() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::http_types::{CountingBody, MAX_BODY_SIZE};
+
+        let (_dir, store) = store_with(QueueCaps::default());
+        let store = Arc::new(store);
+        let polled = Arc::new(AtomicUsize::new(0));
+        let body = CountingBody::chunks(&[MAX_BODY_SIZE, 1, 1024], Arc::clone(&polled));
+        let req = hyper::Request::post("/").body(body).unwrap();
+        let resp = handle_unix_http(store, req).await;
+        assert_eq!(resp.status().as_u16(), 413);
+        let n = polled.load(Ordering::SeqCst);
+        assert!(
+            n <= MAX_BODY_SIZE + 1,
+            "stream must stop at the cap, polled {n}"
+        );
     }
 }
